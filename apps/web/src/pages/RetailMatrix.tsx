@@ -190,6 +190,10 @@ export default function RetailMatrix() {
     }; } catch { return {wowRates:{'5000':50,'10000':100,'20000':200},cmpRates:{'8000000':20,'8000002':30,'8000001':50},incentiveSlabs:[{minPct:100,rate:0.005},{minPct:110,rate:0.006},{minPct:120,rate:0.007},{minPct:130,rate:0.008},{minPct:140,rate:0.009},{minPct:150,rate:0.01}],workingDays:26,weekOffs:4,pin:'1234'}; }
   });
   const [salaryMonthData, setSalaryMonthData] = useState<Record<string,Record<string,{advance:number;leaves:number;arrearDays:number;daysWorked?:number;newJoiner?:boolean;overtime?:number;lateFine?:number}>>>(() => { try { return JSON.parse(localStorage.getItem('rm_sal_month')||'{}'); } catch { return {}; } });
+  type SnapRow = {sp:string;base:number;target:number;sale:number;achPct:number|null;incentive:number;wow:number;cmp:number;daysWorked:number;leaves:number;advance:number;overtime:number;lateFine:number;basePay:number;gross:number;net:number};
+  const [savedSalarySheets, setSavedSalarySheets] = useState<Record<string,{label:string;savedAt:string;rows:SnapRow[]}>>(() => { try { return JSON.parse(localStorage.getItem('rm_sal_snaps')||'{}'); } catch { return {}; } });
+  const [viewSavedSheets, setViewSavedSheets] = useState(false);
+  const [viewSavedMk, setViewSavedMk] = useState<string|null>(null);
   const [salaryShowConfig, setSalaryShowConfig] = useState(false);
   const [salaryBaseEditing, setSalaryBaseEditing] = useState(false);
   const [wowDrillSp, setWowDrillSp] = useState<string|null>(null);
@@ -222,6 +226,7 @@ export default function RetailMatrix() {
   const saveSalaryBase = (d: typeof salaryBase) => { setSalaryBase(d); try { localStorage.setItem('rm_sal_base',JSON.stringify(d)); } catch {} kvPut('rm_sal_base',d); };
   const saveSalaryConfig = (d: typeof salaryConfig) => { setSalaryConfig(d); try { localStorage.setItem('rm_sal_cfg',JSON.stringify(d)); } catch {} kvPut('rm_sal_cfg',d); };
   const saveSalaryMonthData = (d: typeof salaryMonthData) => { setSalaryMonthData(d); try { localStorage.setItem('rm_sal_month',JSON.stringify(d)); } catch {} kvPut('rm_sal_month',d); };
+  const saveSalarySnapshot = (d: typeof savedSalarySheets) => { setSavedSalarySheets(d); try { localStorage.setItem('rm_sal_snaps',JSON.stringify(d)); } catch {} kvPut('rm_sal_snaps',d); };
 
   // ── On mount: load persisted targets from server (overwrites stale localStorage) ──
   React.useEffect(() => {
@@ -248,6 +253,10 @@ export default function RetailMatrix() {
       if (d.rm_sal_month && typeof d.rm_sal_month === 'object') {
         setSalaryMonthData(d.rm_sal_month);
         try { localStorage.setItem('rm_sal_month', JSON.stringify(d.rm_sal_month)); } catch {}
+      }
+      if (d.rm_sal_snaps && typeof d.rm_sal_snaps === 'object') {
+        setSavedSalarySheets(d.rm_sal_snaps);
+        try { localStorage.setItem('rm_sal_snaps', JSON.stringify(d.rm_sal_snaps)); } catch {}
       }
       if (d.rm_dsr && typeof d.rm_dsr === 'object') {
         setDsrManual(d.rm_dsr);
@@ -1957,8 +1966,19 @@ export default function RetailMatrix() {
               <button onClick={()=>{setSalaryBaseEditing(v=>!v);setSalaryBaseVals({...salaryBase});}} className="btn btn-ghost btn-sm" style={{fontSize:11,marginLeft:4}}>
                 {salaryBaseEditing?'✕ Cancel':'✎ Base Salaries'}
               </button>
-              {rows.length>0 && (
-                <button className="btn btn-ghost btn-sm" style={{fontSize:11,marginLeft:'auto',color:'var(--green)',border:'1px solid var(--green)'}}
+              <button onClick={()=>{setViewSavedSheets(v=>!v);}} className="btn btn-ghost btn-sm" style={{fontSize:11,marginLeft:rows.length>0?4:'auto',color:'#7c3aed',border:'1px solid #7c3aed'}}>
+                📋 Saved Sheets {Object.keys(savedSalarySheets).length>0?`(${Object.keys(savedSalarySheets).length})`:''}</button>
+              {rows.length>0 && (<>
+                <button className="btn btn-ghost btn-sm" style={{fontSize:11,color:'#1d4ed8',border:'1px solid #1d4ed8'}}
+                  onClick={()=>{
+                    const snap:SnapRow[]=spData.map(d=>({sp:d.sp,base:d.base||0,target:d.target||0,sale:+d.sale.toFixed(2),achPct:d.achPct!=null?+d.achPct.toFixed(1):null,incentive:d.incentive,wow:d.wow,cmp:d.cmp,daysWorked:d.daysWorked,leaves:d.leaves,advance:d.advance,overtime:d.overtime,lateFine:d.lateFine,basePay:d.basePay,gross:d.gross,net:d.net}));
+                    const nd={...savedSalarySheets,[selMk]:{label:monthLabel(selMk),savedAt:new Date().toISOString(),rows:snap}};
+                    saveSalarySnapshot(nd);
+                    alert(`✅ Salary sheet for ${monthLabel(selMk)} saved!`);
+                  }}>
+                  💾 Save Sheet
+                </button>
+                <button className="btn btn-ghost btn-sm" style={{fontSize:11,marginLeft:4,color:'var(--green)',border:'1px solid var(--green)'}}
                   onClick={()=>{
                     const headers=['Staff','Base Sal (Full)','Target','Sale','Ach%','Incentive','WOW Bonus','CMP Bonus','Days Worked','Leaves','Advance','Base Pay (Actual)','Gross','NET'];
                     const dataRows=spData.map(d=>[d.sp,d.base||0,d.target||0,+d.sale.toFixed(2),d.achPct!=null?+d.achPct.toFixed(1):0,d.incentive,d.wow,d.cmp,d.daysWorked,d.leaves,d.advance,d.overtime,d.lateFine,d.basePay,d.gross,d.net]);
@@ -1971,8 +1991,94 @@ export default function RetailMatrix() {
                   }}>
                   ⬇ Download Excel
                 </button>
-              )}
+              </>)}
             </div>
+
+            {/* Saved Sheets Panel */}
+            {viewSavedSheets && (
+              <div style={{background:'var(--bg2)',border:'1px solid #7c3aed44',borderRadius:10,padding:16,marginBottom:16}}>
+                <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:12}}>
+                  <span style={{fontWeight:700,fontSize:14,color:'#7c3aed'}}>📋 Saved Salary Sheets</span>
+                  {viewSavedMk && <button className="btn btn-ghost btn-sm" style={{fontSize:11}} onClick={()=>setViewSavedMk(null)}>← All Months</button>}
+                </div>
+                {Object.keys(savedSalarySheets).length===0 ? (
+                  <div style={{color:'var(--text2)',fontSize:13}}>No saved sheets yet. Click "💾 Save Sheet" after computing a month's salary.</div>
+                ) : !viewSavedMk ? (
+                  <div style={{display:'flex',flexWrap:'wrap',gap:10}}>
+                    {Object.entries(savedSalarySheets).sort((a,b)=>b[0].localeCompare(a[0])).map(([mk,snap])=>(
+                      <div key={mk} style={{background:'var(--bg1)',border:'1px solid var(--border)',borderRadius:8,padding:'10px 14px',cursor:'pointer',minWidth:160}}
+                        onClick={()=>setViewSavedMk(mk)}>
+                        <div style={{fontWeight:700,fontSize:14,color:'var(--text1)'}}>{snap.label}</div>
+                        <div style={{fontSize:11,color:'var(--text2)',marginTop:2}}>{snap.rows.length} staff · saved {new Date(snap.savedAt).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'})}</div>
+                        <div style={{fontSize:12,color:'var(--green)',fontWeight:600,marginTop:4}}>NET: ₹{snap.rows.reduce((s,r)=>s+r.net,0).toLocaleString('en-IN')}</div>
+                        <button className="btn btn-ghost btn-sm" style={{fontSize:10,color:'var(--red)',marginTop:6,padding:'2px 8px'}}
+                          onClick={e=>{e.stopPropagation();if(!confirm(`Delete saved sheet for ${snap.label}?`))return;const nd={...savedSalarySheets};delete nd[mk];saveSalarySnapshot(nd);}}>
+                          🗑 Delete
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (() => {
+                  const snap = savedSalarySheets[viewSavedMk];
+                  if(!snap) return null;
+                  const fR = (n:number) => '₹'+Math.round(n).toLocaleString('en-IN');
+                  return (
+                    <div>
+                      <div style={{fontSize:12,color:'var(--text2)',marginBottom:10}}>Saved on {new Date(snap.savedAt).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})}</div>
+                      <div className="tbl-wrap">
+                        <table>
+                          <thead>
+                            <tr>{['Staff','Base','Target','Sale','Ach%','Incentive','WOW','CMP','Days','Leaves','Advance','Overtime','Late Fine','Gross','NET'].map(h=>(
+                              <th key={h} style={h==='Staff'?thS:{...thS,textAlign:'right'}}>{h}</th>
+                            ))}</tr>
+                          </thead>
+                          <tbody>
+                            {snap.rows.map(d=>(
+                              <tr key={d.sp}>
+                                <td style={{...tdS,fontWeight:600}}>{d.sp}</td>
+                                <td style={tdRS}>{hideBaseSal?<span style={{color:'var(--text2)',letterSpacing:2}}>*****</span>:d.base?fR(d.base):'—'}</td>
+                                <td style={tdRS}>{d.target?d.target.toLocaleString('en-IN'):'—'}</td>
+                                <td style={tdRS}>{fR(d.sale)}</td>
+                                <td style={{...tdRS,color:d.achPct==null?'var(--text2)':d.achPct>=100?'var(--green)':d.achPct>=80?'#f59e0b':'var(--red)',fontWeight:600}}>{d.achPct!=null?`${d.achPct}%`:'—'}</td>
+                                <td style={{...tdRS,color:d.incentive>0?'var(--green)':'var(--text2)'}}>{d.incentive>0?fR(d.incentive):'—'}</td>
+                                <td style={{...tdRS,color:d.wow>0?'var(--green)':'var(--text2)'}}>{d.wow>0?fR(d.wow):'—'}</td>
+                                <td style={{...tdRS,color:d.cmp>0?'var(--green)':'var(--text2)'}}>{d.cmp>0?fR(d.cmp):'—'}</td>
+                                <td style={tdRS}>{d.daysWorked}</td>
+                                <td style={tdRS}>{d.leaves||'—'}</td>
+                                <td style={tdRS}>{d.advance?fR(d.advance):'—'}</td>
+                                <td style={{...tdRS,color:'var(--green)'}}>{d.overtime?fR(d.overtime):'—'}</td>
+                                <td style={{...tdRS,color:'var(--red)'}}>{d.lateFine?fR(d.lateFine):'—'}</td>
+                                <td style={{...tdRS,fontWeight:600}}>{fR(d.gross)}</td>
+                                <td style={{...tdRS,fontWeight:700,fontSize:13,color:d.net>0?'var(--green)':'var(--red)',background:'rgba(29,78,216,0.05)'}}>{d.base?fR(d.net):'—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr style={{background:'var(--bg2)',fontWeight:700}}>
+                              <td style={tdS}>Store Total</td>
+                              <td style={tdRS}>{hideBaseSal?<span style={{color:'var(--text2)',letterSpacing:2}}>*****</span>:fR(snap.rows.reduce((s,d)=>s+d.base,0))}</td>
+                              <td style={tdRS}></td>
+                              <td style={tdRS}>{fR(snap.rows.reduce((s,d)=>s+d.sale,0))}</td>
+                              <td style={tdRS}></td>
+                              <td style={tdRS}>{fR(snap.rows.reduce((s,d)=>s+d.incentive,0))}</td>
+                              <td style={tdRS}>{fR(snap.rows.reduce((s,d)=>s+d.wow,0))}</td>
+                              <td style={tdRS}>{fR(snap.rows.reduce((s,d)=>s+d.cmp,0))}</td>
+                              <td style={tdRS}></td>
+                              <td style={tdRS}>{snap.rows.reduce((s,d)=>s+d.leaves,0)}</td>
+                              <td style={tdRS}>{snap.rows.some(d=>d.advance)?fR(snap.rows.reduce((s,d)=>s+d.advance,0)):'—'}</td>
+                              <td style={{...tdRS,color:'var(--green)'}}>{snap.rows.some(d=>d.overtime)?fR(snap.rows.reduce((s,d)=>s+d.overtime,0)):'—'}</td>
+                              <td style={{...tdRS,color:'var(--red)'}}>{snap.rows.some(d=>d.lateFine)?fR(snap.rows.reduce((s,d)=>s+d.lateFine,0)):'—'}</td>
+                              <td style={tdRS}>{fR(snap.rows.reduce((s,d)=>s+d.gross,0))}</td>
+                              <td style={{...tdRS,background:'rgba(29,78,216,0.08)'}}>{fR(snap.rows.reduce((s,d)=>s+d.net,0))}</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
 
             {/* Config panel */}
             {salaryShowConfig && salaryCfgVals && (
@@ -2054,7 +2160,10 @@ export default function RetailMatrix() {
             )}
 
             {!rows.length ? (
-              <div style={{padding:32,textAlign:'center',color:'var(--text2)',fontSize:13}}>Upload Article Sale Report CSV to generate salary sheet.</div>
+              <div style={{padding:32,textAlign:'center',color:'var(--text2)',fontSize:13}}>
+                Upload Article Sale Report CSV to generate salary sheet.
+                {Object.keys(savedSalarySheets).length>0 && <div style={{marginTop:12}}><span style={{color:'var(--text2)'}}>Or view </span><button className="btn btn-ghost btn-sm" style={{color:'#7c3aed',border:'1px solid #7c3aed',fontSize:12}} onClick={()=>setViewSavedSheets(true)}>📋 {Object.keys(savedSalarySheets).length} Saved Sheet{Object.keys(savedSalarySheets).length>1?'s':''}</button></div>}
+              </div>
             ) : (
               <div className="tbl-wrap">
                 <table>
