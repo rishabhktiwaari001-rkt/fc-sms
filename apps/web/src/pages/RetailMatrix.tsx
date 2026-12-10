@@ -196,6 +196,7 @@ export default function RetailMatrix() {
   const [salaryBaseVals, setSalaryBaseVals] = useState<Record<string,number>>({});
   const [salaryCfgVals, setSalaryCfgVals] = useState<typeof salaryConfig|null>(null);
   const [salaryUnlocked, setSalaryUnlocked] = useState(false);
+  const [hideBaseSal, setHideBaseSal] = useState(false);
   const [salaryPinInput, setSalaryPinInput] = useState('');
   const [salaryPinError, setSalaryPinError] = useState(false);
 
@@ -1894,23 +1895,13 @@ export default function RetailMatrix() {
         const incentiveBySp: Record<string,number> = {};
         for (const sp of allSp) {
           const slabs = [...cfg.incentiveSlabs].sort((a,b)=>b.minPct-a.minPct);
-          if (isManager(sp)) {
-            // Manager gets incentive only when STORE hits ≥100% — based on her own sale
-            const manSale = mRows.filter(r=>r.SalesPerson===sp).reduce((s,r)=>s+r.GSV,0);
-            if (storeAchPct >= 100) {
-              const slab = slabs.find(s=>storeAchPct>=s.minPct);
-              incentiveBySp[sp] = slab ? Math.round(manSale*slab.rate) : 0;
-            } else {
-              incentiveBySp[sp] = 0;
-            }
-          } else {
-            const sale = mRows.filter(r=>r.SalesPerson===sp).reduce((s,r)=>s+r.GSV,0);
-            const target = staffTargets[sp]?.target || 0;
-            if (!target || !sale) { incentiveBySp[sp]=0; continue; }
-            const achPct = sale/target*100;
-            const slab = slabs.find(s=>achPct>=s.minPct);
-            incentiveBySp[sp] = slab ? Math.round(sale*slab.rate) : 0;
-          }
+          // Incentive: individual achPct ≥ slab threshold (applies to all staff incl. manager)
+          const sale = mRows.filter(r=>r.SalesPerson===sp).reduce((s,r)=>s+r.GSV,0);
+          const target = staffTargets[sp]?.target || 0;
+          if (!target || !sale) { incentiveBySp[sp]=0; continue; }
+          const achPct = sale/target*100;
+          const slab = slabs.find(s=>achPct>=s.minPct);
+          incentiveBySp[sp] = slab ? Math.round(sale*slab.rate) : 0;
         }
 
         // ── Per-staff row data ──
@@ -1962,6 +1953,7 @@ export default function RetailMatrix() {
                 {salaryShowConfig?'▲ Hide Config':'⚙️ Config'}
               </button>
               <button onClick={()=>{ setSalaryUnlocked(false); setSalaryPinError(false); }} className="btn btn-ghost btn-sm" style={{fontSize:11,color:'var(--text2)'}} title="Lock salary sheet">🔒 Lock</button>
+              <button onClick={()=>setHideBaseSal(v=>!v)} className="btn btn-ghost btn-sm" style={{fontSize:11,color:'var(--text2)'}} title={hideBaseSal?'Show base salaries':'Hide base salaries'}>{hideBaseSal?'👁 Show Base Sal':'🙈 Hide Base Sal'}</button>
               <button onClick={()=>{setSalaryBaseEditing(v=>!v);setSalaryBaseVals({...salaryBase});}} className="btn btn-ghost btn-sm" style={{fontSize:11,marginLeft:4}}>
                 {salaryBaseEditing?'✕ Cancel':'✎ Base Salaries'}
               </button>
@@ -2094,7 +2086,7 @@ export default function RetailMatrix() {
                     {spData.map(d=>(
                       <tr key={d.sp}>
                         <td style={{...tdS,fontWeight:600}}>{d.sp}</td>
-                        <td style={tdRS}>{d.base ? fmtRs(d.base) : <span style={{color:'var(--text2)'}}>—</span>}</td>
+                        <td style={tdRS}>{hideBaseSal ? <span style={{color:'var(--text2)',letterSpacing:2}}>*****</span> : d.base ? fmtRs(d.base) : <span style={{color:'var(--text2)'}}>—</span>}</td>
                         <td style={{...tdRS,padding:'2px 4px'}}>
                           <input type="number" min={0} style={{...inp,width:84,textAlign:'right',padding:'2px 6px',fontSize:11}}
                             value={staffTargets[d.sp]?.target || ''}
@@ -2197,7 +2189,7 @@ export default function RetailMatrix() {
                   <tfoot>
                     <tr style={{background:'var(--bg2)',fontWeight:700}}>
                       <td style={tdS}>Store Total</td>
-                      <td style={tdRS}>{spData.some(d=>d.base)?fmtRs(spData.reduce((s,d)=>s+d.base,0)):'—'}</td>
+                      <td style={tdRS}>{hideBaseSal ? <span style={{color:'var(--text2)',letterSpacing:2}}>*****</span> : spData.some(d=>d.base)?fmtRs(spData.reduce((s,d)=>s+d.base,0)):'—'}</td>
                       <td style={tdRS}></td>
                       <td style={tdRS}>{fmtRs(spData.reduce((s,d)=>s+d.sale,0))}</td>
                       <td style={tdRS}></td>
