@@ -2091,7 +2091,16 @@ export default function RetailMatrix() {
                       <tr key={d.sp}>
                         <td style={{...tdS,fontWeight:600}}>{d.sp}</td>
                         <td style={tdRS}>{d.base ? fmtRs(d.base) : <span style={{color:'var(--text2)'}}>—</span>}</td>
-                        <td style={tdRS}>{d.target ? d.target.toLocaleString('en-IN') : <span style={{color:'var(--text2)'}}>—</span>}</td>
+                        <td style={{...tdRS,padding:'2px 4px'}}>
+                          <input type="number" min={0} style={{...inp,width:84,textAlign:'right',padding:'2px 6px',fontSize:11}}
+                            value={staffTargets[d.sp]?.target || ''}
+                            placeholder="—"
+                            onChange={e=>{
+                              const val=Math.round(+e.target.value)||0;
+                              const updated={...staffTargets,[d.sp]:{...(staffTargets[d.sp]||{lySale:0}),target:val}};
+                              setStaffTargets(updated);saveStaffTargets(updated);
+                            }}/>
+                        </td>
                         <td style={tdRS}>{fmtRs(d.sale)}</td>
                         <td style={{...tdRS,color:d.achPct==null?'var(--text2)':d.achPct>=100?'var(--green)':d.achPct>=80?'#f59e0b':'var(--red)',fontWeight:600}}>
                           {d.achPct!=null?`${d.achPct.toFixed(1)}%`:'—'}
