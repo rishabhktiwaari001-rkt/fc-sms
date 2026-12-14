@@ -227,15 +227,20 @@ export default function OrderingGap() {
         const fr = new FileReader();
         fr.onload = ev => {
           try {
-            const wb = XLSX.read(ev.target?.result, { type: 'binary' });
-            // Find the actual data sheet — NOT Sheet2 (9 rows), NOT Sheet1 (pivot)
-            // The real data is in the sheet named "SecondaryStock_*" (8000+ rows)
-            const sheetName =
-              wb.SheetNames.find((n: string) => /SecondaryStock/i.test(n)) ??
-              wb.SheetNames[wb.SheetNames.length - 1]; // fallback: last sheet
-
-            const ws = wb.Sheets[sheetName];
-            const rows: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
+            let rows: any[];
+            const ssFileName = ogSSFile.name.toLowerCase();
+            if (ssFileName.endsWith('.csv')) {
+              rows = parseCSV(ev.target?.result as string);
+            } else {
+              const wb = XLSX.read(ev.target?.result, { type: 'binary' });
+              // Find the actual data sheet — NOT Sheet2 (9 rows), NOT Sheet1 (pivot)
+              // The real data is in the sheet named "SecondaryStock_*" (8000+ rows)
+              const sheetName =
+                wb.SheetNames.find((n: string) => /SecondaryStock/i.test(n)) ??
+                wb.SheetNames[wb.SheetNames.length - 1]; // fallback: last sheet
+              const ws = wb.Sheets[sheetName];
+              rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
+            }
 
             for (const r of rows) {
               const cat    = (r['CategoryName']    || r['Category Name']    || r['Category']    || '').trim();
@@ -268,7 +273,11 @@ export default function OrderingGap() {
           } catch (e: any) { rej(new Error('Secondary Stock parse error: ' + e.message)); }
         };
         fr.onerror = () => rej(new Error('Failed to read Secondary Stock file'));
-        fr.readAsBinaryString(ogSSFile);
+        if (ogSSFile.name.toLowerCase().endsWith('.csv')) {
+          fr.readAsText(ogSSFile);
+        } else {
+          fr.readAsBinaryString(ogSSFile);
+        }
       });
 
       /* ── 3. ASR CSV — sales data ── */
