@@ -239,11 +239,11 @@ export default function OrderingGap() {
 
             for (const r of rows) {
               const cat    = (r['CategoryName']    || r['Category Name']    || r['Category']    || '').trim();
-              const sub    = (r['SubCategoryName'] || r['Sub Category Name']|| r['SubCategory'] || '').trim();
-              const size   = (r['AFS Size']        || r['AFSSize']          || r['Size']        || '').trim();
+              const sub    = (r['SubCategoryName'] || r['Sub Category Name']|| r['SubCategory'] || r['Subcategory'] || r['SubcategoryName'] || '').trim();
+              const size   = (r['AFS Size']        || r['AFSSize']          || r['Size']        || r['Age']         || '').trim();
               const gender = (r['Gender']          || '').trim();
               const sleeve = normSleeve((r['SleeveLength'] || r['Sleeve Length'] || r['SleeveLenght'] || '').trim());
-              const stock  = parseFloat(String(r['CurrentStock'] || r['Current Stock'] || '0')) || 0;
+              const stock  = parseFloat(String(r['AvailableQuantity'] || r['Available Quantity'] || r['CurrentStock'] || r['Current Stock'] || '0')) || 0;
               if (!sub || !size) continue;
 
               // Capture productId for transit matching (Product ID alone is size-specific in this system)
