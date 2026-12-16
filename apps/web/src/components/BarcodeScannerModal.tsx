@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader } from '@zxing/browser';
+import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 
 interface Props {
   onDetected: (code: string) => void;
@@ -14,26 +15,64 @@ export default function BarcodeScannerModal({ onDetected, onClose, status }: Pro
   const last = useRef<{ code: string; at: number }>({ code: '', at: 0 });
 
   useEffect(() => {
-    let stop: (() => void) | undefined;
+    let stopFn: (() => void) | undefined;
     let cancelled = false;
-    const reader = new BrowserMultiFormatReader();
+
+    const emit = (code: string) => {
+      const now = Date.now();
+      if (!code || (code === last.current.code && now - last.current.at < 2000)) return;
+      last.current = { code, at: now };
+      if (navigator.vibrate) navigator.vibrate(80);
+      onDetected(code);
+    };
+
+    const constraints: MediaStreamConstraints = {
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        // @ts-ignore — continuous autofocus where supported
+        advanced: [{ focusMode: 'continuous' }],
+      },
+    };
 
     (async () => {
       try {
-        const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } }, audio: false },
-          videoRef.current!,
-          (result) => {
-            if (!result) return;
-            const code = result.getText().trim();
-            const now = Date.now();
-            if (code === last.current.code && now - last.current.at < 2000) return;
-            last.current = { code, at: now };
-            if (navigator.vibrate) navigator.vibrate(80);
-            onDetected(code);
-          }
-        );
-        if (cancelled) controls.stop(); else stop = () => controls.stop();
+        const BD = (window as any).BarcodeDetector;
+        if (BD) {
+          // Fast path: native hardware-accelerated detector (Chrome / Android)
+          const detector = new BD({ formats: ['code_128', 'ean_13', 'ean_8', 'code_39', 'upc_a', 'upc_e', 'itf', 'qr_code'] });
+          const stream = await navigator.mediaDevices.getUserMedia(constraints);
+          if (cancelled) { stream.getTracks().forEach(t => t.stop()); return; }
+          const video = videoRef.current!;
+          video.srcObject = stream;
+          await video.play();
+          let busy = false;
+          const timer = window.setInterval(async () => {
+            if (busy || video.readyState < 2) return;
+            busy = true;
+            try {
+              const found = await detector.detect(video);
+              if (found.length) emit(String(found[0].rawValue).trim());
+            } catch { /* ignore frame errors */ }
+            busy = false;
+          }, 80);
+          stopFn = () => { window.clearInterval(timer); stream.getTracks().forEach(t => t.stop()); };
+          return;
+        }
+
+        // Fallback (iPhone Safari etc.): zxing, limited formats, fast polling
+        const hints = new Map();
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+          BarcodeFormat.CODE_128, BarcodeFormat.EAN_13, BarcodeFormat.EAN_8,
+          BarcodeFormat.CODE_39, BarcodeFormat.UPC_A, BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+        ]);
+        const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 60 });
+        const controls = await reader.decodeFromConstraints(constraints, videoRef.current!, (result) => {
+          if (result) emit(result.getText().trim());
+        });
+        if (cancelled) controls.stop(); else stopFn = () => controls.stop();
       } catch (e: any) {
         setError(
           e?.name === 'NotAllowedError'
@@ -43,7 +82,7 @@ export default function BarcodeScannerModal({ onDetected, onClose, status }: Pro
       }
     })();
 
-    return () => { cancelled = true; stop?.(); };
+    return () => { cancelled = true; stopFn?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
