@@ -100,6 +100,7 @@ export default function EOSS() {
       bump();
     } catch (err: any) {
       setScanFlash({ text: `✗ ${fc}: ${err?.response?.data?.error ?? 'Not found'}`, ok: false });
+      setScanInput('');
     } finally {
       setScanning(false);
       if (!cameraOpen) setTimeout(() => scanRef.current?.focus(), 50);
