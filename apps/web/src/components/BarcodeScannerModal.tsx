@@ -18,10 +18,16 @@ export default function BarcodeScannerModal({ onDetected, onClose, status }: Pro
     let stopFn: (() => void) | undefined;
     let cancelled = false;
 
+    // Only FC IDs / product IDs: digits, 6-10 long. Needs the same read twice in a row.
+    const pending = { code: '', n: 0 };
     const emit = (code: string) => {
+      if (!/^\d{6,10}$/.test(code)) { pending.code = ''; pending.n = 0; return; }
+      if (code === pending.code) pending.n++; else { pending.code = code; pending.n = 1; }
+      if (pending.n < 2) return;
       const now = Date.now();
-      if (!code || (code === last.current.code && now - last.current.at < 2000)) return;
+      if (code === last.current.code && now - last.current.at < 2500) return;
       last.current = { code, at: now };
+      pending.n = 0;
       if (navigator.vibrate) navigator.vibrate(80);
       onDetected(code);
     };
@@ -49,12 +55,26 @@ export default function BarcodeScannerModal({ onDetected, onClose, status }: Pro
           video.srcObject = stream;
           await video.play();
           let busy = false;
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
           const timer = window.setInterval(async () => {
-            if (busy || video.readyState < 2) return;
+            if (busy || video.readyState < 2 || !video.videoWidth) return;
             busy = true;
             try {
-              const found = await detector.detect(video);
-              if (found.length) emit(String(found[0].rawValue).trim());
+              // crop to the centre scan box (70% wide x 36% tall)
+              const vw = video.videoWidth, vh = video.videoHeight;
+              const cw = Math.round(vw * 0.7), ch = Math.round(vh * 0.36);
+              canvas.width = cw; canvas.height = ch;
+              ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, cw, ch);
+              const found: any[] = await detector.detect(canvas);
+              if (found.length) {
+                // pick the barcode closest to the centre of the box
+                found.sort((a, b) => {
+                  const d = (f: any) => Math.hypot(f.boundingBox.x + f.boundingBox.width / 2 - cw / 2, f.boundingBox.y + f.boundingBox.height / 2 - ch / 2);
+                  return d(a) - d(b);
+                });
+                emit(String(found[0].rawValue).trim());
+              }
             } catch { /* ignore frame errors */ }
             busy = false;
           }, 80);
@@ -88,10 +108,10 @@ export default function BarcodeScannerModal({ onDetected, onClose, status }: Pro
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', zIndex: 1000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div style={{ color: '#fff', fontWeight: 700, marginBottom: 10 }}>Point the camera at the product barcode</div>
+      <div style={{ color: '#fff', fontWeight: 700, marginBottom: 10 }}>Keep ONE barcode inside the red box</div>
       <div style={{ position: 'relative', width: '100%', maxWidth: 480 }}>
         <video ref={videoRef} muted playsInline style={{ width: '100%', borderRadius: 10, background: '#000' }} />
-        <div style={{ position: 'absolute', left: '10%', right: '10%', top: '50%', height: 2, background: 'rgba(239,68,68,0.85)' }} />
+        <div style={{ position: 'absolute', left: '15%', right: '15%', top: '32%', bottom: '32%', border: '2px solid rgba(239,68,68,0.9)', borderRadius: 8, boxShadow: '0 0 0 9999px rgba(0,0,0,0.45)' }} />
       </div>
       {status && <div style={{ marginTop: 12, maxWidth: 480, textAlign: 'center', fontWeight: 700, color: status.ok ? '#86efac' : '#fca5a5' }}>{status.text}</div>}
       {error && <div style={{ color: '#fca5a5', marginTop: 12, maxWidth: 480, textAlign: 'center' }}>{error}</div>}
