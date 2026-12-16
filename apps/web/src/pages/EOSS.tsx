@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import ProductImage from '../components/ProductImage';
+import BarcodeScannerModal from '../components/BarcodeScannerModal';
 import { api } from '../lib/api';
 
 interface EossItem {
@@ -40,6 +41,7 @@ export default function EOSS() {
   const [scanning, setScanning]   = useState(false);
   const [scanFlash, setScanFlash] = useState<{ text: string; ok: boolean; item?: EossItem } | null>(null);
   const scanRef = useRef<HTMLInputElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const allItems = items ?? [];
@@ -75,7 +77,11 @@ export default function EOSS() {
 
   async function handleScan(e: React.FormEvent) {
     e.preventDefault();
-    const fc = scanInput.trim();
+    await doScan(scanInput);
+  }
+
+  async function doScan(raw: string) {
+    const fc = raw.trim();
     if (!fc) return;
     setScanning(true);
     try {
@@ -93,10 +99,10 @@ export default function EOSS() {
       setScanInput('');
       bump();
     } catch (err: any) {
-      setScanFlash({ text: `✗ ${err?.response?.data?.error ?? 'Not found'}`, ok: false });
+      setScanFlash({ text: `✗ ${fc}: ${err?.response?.data?.error ?? 'Not found'}`, ok: false });
     } finally {
       setScanning(false);
-      setTimeout(() => scanRef.current?.focus(), 50);
+      if (!cameraOpen) setTimeout(() => scanRef.current?.focus(), 50);
     }
   }
 
@@ -186,7 +192,7 @@ export default function EOSS() {
               type="text"
               value={scanInput}
               onChange={e => setScanInput(e.target.value)}
-              placeholder="Enter FC Id to search"
+              placeholder="Enter FC Id / Product ID, or tap 📷 Scan"
               autoComplete="off"
               style={{
                 flex: 1, padding: '7px 10px', fontSize: 14, borderRadius: 5,
@@ -196,7 +202,17 @@ export default function EOSS() {
             <button type="submit" className="btn btn-brand btn-sm" disabled={scanning || !scanInput.trim()}>
               {scanning ? '…' : 'Search Product'}
             </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCameraOpen(true)} title="Scan barcode with camera">
+              📷 Scan
+            </button>
           </form>
+          {cameraOpen && (
+            <BarcodeScannerModal
+              status={scanFlash}
+              onDetected={code => { setScanInput(code); doScan(code); }}
+              onClose={() => setCameraOpen(false)}
+            />
+          )}
           {scanFlash && (
             <div style={{
               marginTop: 10, padding: '10px 14px', borderRadius: 5, fontSize: 13, fontWeight: 500,
