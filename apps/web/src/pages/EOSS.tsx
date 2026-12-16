@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
+import ProductImage from '../components/ProductImage';
 import { api } from '../lib/api';
 
 interface EossItem {
@@ -21,10 +22,6 @@ interface EossItem {
 }
 
 interface Stats { total: number; matched: number; notFound: number; pending: number; }
-
-function productImageUrl(productId: string) {
-  return `https://www.firstcry.com/assetsv2/imgs/products/medium/${productId}-1.jpg`;
-}
 
 export default function EOSS() {
   const [tick, setTick] = useState(0);
@@ -277,26 +274,7 @@ export default function EOSS() {
                 {filtered.map(item => (
                   <tr key={item.id}>
                     <td style={{ padding: '6px 10px' }}>
-                      <div style={{ width: 56, height: 56, borderRadius: 4, background: '#f5f5f5', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
-                        <img
-                          src={productImageUrl(item.fcId)}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          style={{ width: 56, height: 56, objectFit: 'contain', display: 'block' }}
-                          onError={e => {
-                            const img = e.target as HTMLImageElement;
-                            img.style.display = 'none';
-                            const parent = img.parentElement;
-                            if (parent && !parent.querySelector('.img-fallback')) {
-                              const fb = document.createElement('span');
-                              fb.className = 'img-fallback';
-                              fb.style.cssText = 'font-size:22px;opacity:0.35;';
-                              fb.textContent = '🖼';
-                              parent.appendChild(fb);
-                            }
-                          }}
-                        />
-                      </div>
+                      <ProductImage productId={item.fcId} size={56} />
                     </td>
                     <td style={{ fontWeight: 600, fontSize: 13 }}>{item.fcId}</td>
                     <td>
