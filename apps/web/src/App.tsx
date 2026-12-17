@@ -22,6 +22,7 @@ import Cashbook from './pages/Cashbook';
 import POD from './pages/POD';
 import RetailMatrix from './pages/RetailMatrix';
 import OrderingGap from './pages/OrderingGap';
+import SizeGapCover from './pages/SizeGapCover';
 import StoreRoom from './pages/StoreRoom';
 import StoreRoomDetail from './pages/StoreRoomDetail';
 
@@ -61,6 +62,7 @@ export default function App() {
                   <Route path="pod" element={<POD />} />
                   <Route path="matrix" element={<RetailMatrix />} />
                   <Route path="ordering-gap" element={<OrderingGap />} />
+                  <Route path="size-gap" element={<SizeGapCover />} />
                   <Route path="billing" element={<ManualBilling />} />
                   <Route path="storeroom" element={<StoreRoom />} />
                   <Route path="storeroom/:id" element={<StoreRoomDetail />} />
