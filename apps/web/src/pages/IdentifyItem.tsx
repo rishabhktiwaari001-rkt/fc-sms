@@ -5,7 +5,7 @@ import ProductImage from '../components/ProductImage';
 interface Found {
   productId: string; fcId: string; productName: string; brand?: string; category?: string; subcategory?: string;
   gender?: string; mrp: number; ctc: number; quantity: number;
-  eoss?: { offer?: string; couponCode?: string; matchedStatus?: string } | null;
+  eoss?: { id?: string; offer?: string; couponCode?: string; matchedStatus?: string } | null;
   confidence?: number; why?: string;
 }
 interface Result {
@@ -52,6 +52,14 @@ export default function IdentifyItem() {
   const [brandSel, setBrandSel] = useState('');
   const [sizeSel, setSizeSel] = useState('');
   const [colourSel, setColourSel] = useState('');
+  const [eossMark, setEossMark] = useState<Record<string, string>>({});
+  async function confirmItem(it: Found) {
+    if (!it.eoss?.id) { setEossMark(m => ({ ...m, [it.productId]: 'none' })); return; }
+    try {
+      await api.patch(`/eoss/${it.eoss.id}/status`, { status: 'matched' });
+      setEossMark(m => ({ ...m, [it.productId]: 'matched' }));
+    } catch { setEossMark(m => ({ ...m, [it.productId]: 'error' })); }
+  }
   useEffect(() => { api.get('/identify/options').then(r => setOpts(r.data)).catch(() => {}); }, []);
   const subOptions = opts.categories.find(c => c.category === cat)?.subcategories ?? [];
 
@@ -189,9 +197,20 @@ export default function IdentifyItem() {
                   {it.eoss && (
                     <div style={{ fontSize: 12, marginTop: 4 }}>
                       EOSS: <b style={{ color: 'var(--brand)' }}>{it.eoss.offer || '—'}</b>
-                      {it.eoss.couponCode ? ` · Coupon ${it.eoss.couponCode}` : ''} · {it.eoss.matchedStatus}
+                      {it.eoss.couponCode ? ` · Coupon ${it.eoss.couponCode}` : ''} · {eossMark[it.productId] === 'matched' ? 'matched' : it.eoss.matchedStatus}
                     </div>
                   )}
+                  <div style={{ marginTop: 8 }}>
+                    {eossMark[it.productId] === 'matched' || (it.eoss?.matchedStatus === 'matched' && !eossMark[it.productId]) ? (
+                      <span className="chip chip-green">Marked matched in EOSS ✓</span>
+                    ) : eossMark[it.productId] === 'none' ? (
+                      <span className="chip chip-red">Not in the EOSS list</span>
+                    ) : eossMark[it.productId] === 'error' ? (
+                      <span className="chip chip-red">Could not update EOSS — try again</span>
+                    ) : (
+                      <button className="btn btn-brand" style={{ fontSize: 13, padding: '6px 12px' }} onClick={() => confirmItem(it)}>✓ This is the item — check &amp; mark in EOSS</button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

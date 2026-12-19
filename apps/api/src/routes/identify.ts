@@ -127,7 +127,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
       const out: any[] = [];
       for (const r of rows) {
         const fc = r.fcId || r.productId;
-        const e = await query(`SELECT offer, couponCode, matchedStatus FROM "EossItem" WHERE storeId=? AND fcId=? LIMIT 1`, [sid, fc]);
+        const e = await query(`SELECT id, offer, couponCode, matchedStatus FROM "EossItem" WHERE storeId=? AND fcId=? LIMIT 1`, [sid, fc]);
         out.push({ productId: r.productId, fcId: fc, productName: r.productName, brand: r.brand, category: r.category, subcategory: r.subcategory,
           gender: r.gender, mrp: r.mrp, ctc: r.ctc, quantity: r.quantity, eoss: e.rows[0] || null, ...(extra[r.productId] || {}) });
       }
