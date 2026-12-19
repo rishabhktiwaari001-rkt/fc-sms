@@ -9,7 +9,7 @@ interface Found {
   confidence?: number; why?: string;
 }
 interface Result {
-  mode: 'exact' | 'visual' | 'similar' | 'none';
+  mode: 'exact' | 'visual' | 'similar' | 'text' | 'none';
   checked?: number;
   read: { ids?: string[]; brand?: string; name?: string; item_type?: string; color?: string; gender?: string; size_text?: string; notes?: string };
   ids?: string[];
@@ -41,20 +41,27 @@ export default function IdentifyItem() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
+  const [hint, setHint] = useState('');
+  const [lastFile, setLastFile] = useState<File | null>(null);
 
-  async function handle(file?: File | null) {
-    if (!file) return;
+  async function run(file: File | null, text: string) {
+    if (!file && !text.trim()) { setErr('Take a photo or type a description first'); return; }
     setErr(null); setRes(null); setBusy(true);
-    setPreview(URL.createObjectURL(file));
+    if (file) setPreview(URL.createObjectURL(file));
     try {
-      const blob = await shrink(file);
       const form = new FormData();
-      form.append('photo', blob, 'photo.jpg');
+      if (file) form.append('photo', await shrink(file), 'photo.jpg');
+      if (text.trim()) form.append('hint', text.trim());
       const r = await api.post('/identify', form, { headers: { 'Content-Type': 'multipart/form-data' } });
       setRes(r.data);
     } catch (e: any) {
       setErr(e?.response?.data?.error ?? e?.message ?? 'Something went wrong');
     } finally { setBusy(false); }
+  }
+  function handle(file?: File | null) {
+    if (!file) return;
+    setLastFile(file);
+    run(file, hint);
   }
 
   const readLine = res ? [res.read.brand, (res.read as any).subcategories?.[0], (res.read as any).colors, res.read.size_text && `size ${res.read.size_text}`].filter(Boolean).join(' · ') : '';
@@ -73,12 +80,23 @@ export default function IdentifyItem() {
           <button className="btn btn-brand" disabled={busy} onClick={() => camRef.current?.click()}>📷 Take photo</button>
           <button className="btn btn-ghost" disabled={busy} onClick={() => galRef.current?.click()}>🖼 Choose from gallery</button>
         </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <input
+            type="text" value={hint} onChange={e => setHint(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') run(lastFile, hint); }}
+            placeholder="Brand or description (optional) — e.g. Little Kangaroos duck set"
+            style={{ flex: 1, padding: '9px 10px', fontSize: 14, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)' }}
+          />
+          <button className="btn btn-brand" disabled={busy || (!hint.trim() && !lastFile)} onClick={() => run(lastFile, hint)}>
+            {lastFile ? 'Search again' : 'Search'}
+          </button>
+        </div>
         <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
           onChange={e => { handle(e.target.files?.[0]); e.target.value = ''; }} />
         <input ref={galRef} type="file" accept="image/*" style={{ display: 'none' }}
           onChange={e => { handle(e.target.files?.[0]); e.target.value = ''; }} />
         <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>
-          Tip: get the tag (with the number or barcode) in focus and fill the frame. A tag photo gives an exact match; a product-only photo gives the closest styles to choose from.
+          Tip: a photo of the tag (with the number) gives an exact match. For a product-only photo, type the brand or a few words — it makes the match much more reliable. You can also search by description alone.
         </div>
         {preview && <img src={preview} alt="" style={{ marginTop: 12, maxWidth: '100%', maxHeight: 220, borderRadius: 8, border: '1px solid var(--border)' }} />}
         {busy && <div style={{ marginTop: 12, fontWeight: 600 }}>⏳ Reading photo and comparing with your catalog… (about 10 seconds)</div>}
@@ -96,13 +114,16 @@ export default function IdentifyItem() {
               Matched by comparing photos with your in-stock catalog. Best match first — confirm on the tag, and check the size on the tag:
             </div>
           )}
+          {res.mode === 'text' && (
+            <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>Best matches for your description (in-stock first). Check the size on the tag:</div>
+          )}
           {res.mode === 'similar' && (
             <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>
               {res.ids?.length ? `ID ${res.ids.join(', ')} is not in your catalog. ` : 'No readable ID. '}
               Closest styles — tap the right one by its photo (sizes can't be told apart from a photo; check the tag):
             </div>
           )}
-          {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No confident match{res.checked ? ` among ${res.checked} similar in-stock items` : ''}. Try a photo of the tag (with the number), or search the Catalog by FC ID.</div>}
+          {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No confident match{res.checked ? ` among ${res.checked} similar in-stock items` : ''}. Add the brand or a few words in the description box above and tap Search again, or photograph the tag.</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {res.items.map((it, idx) => (
               <div key={it.productId} style={{ display: 'flex', gap: 12, padding: 10, border: res.mode === 'visual' && idx === 0 ? '2px solid var(--green)' : '1px solid var(--border)', borderRadius: 8 }}>
