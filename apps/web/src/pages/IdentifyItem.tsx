@@ -6,9 +6,11 @@ interface Found {
   productId: string; fcId: string; productName: string; brand?: string; category?: string; subcategory?: string;
   gender?: string; mrp: number; ctc: number; quantity: number;
   eoss?: { offer?: string; couponCode?: string; matchedStatus?: string } | null;
+  confidence?: number; why?: string;
 }
 interface Result {
-  mode: 'exact' | 'similar' | 'none';
+  mode: 'exact' | 'visual' | 'similar' | 'none';
+  checked?: number;
   read: { ids?: string[]; brand?: string; name?: string; item_type?: string; color?: string; gender?: string; size_text?: string; notes?: string };
   ids?: string[];
   items: Found[];
@@ -55,7 +57,7 @@ export default function IdentifyItem() {
     } finally { setBusy(false); }
   }
 
-  const readLine = res ? [res.read.brand, res.read.item_type, res.read.color, res.read.size_text && `size ${res.read.size_text}`].filter(Boolean).join(' · ') : '';
+  const readLine = res ? [res.read.brand, (res.read as any).subcategories?.[0], (res.read as any).colors, res.read.size_text && `size ${res.read.size_text}`].filter(Boolean).join(' · ') : '';
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto' }}>
@@ -79,7 +81,7 @@ export default function IdentifyItem() {
           Tip: get the tag (with the number or barcode) in focus and fill the frame. A tag photo gives an exact match; a product-only photo gives the closest styles to choose from.
         </div>
         {preview && <img src={preview} alt="" style={{ marginTop: 12, maxWidth: '100%', maxHeight: 220, borderRadius: 8, border: '1px solid var(--border)' }} />}
-        {busy && <div style={{ marginTop: 12, fontWeight: 600 }}>⏳ Reading photo…</div>}
+        {busy && <div style={{ marginTop: 12, fontWeight: 600 }}>⏳ Reading photo and comparing with your catalog… (about 10 seconds)</div>}
         {err && <div style={{ marginTop: 12, color: 'var(--red)' }}>⚠️ {err}</div>}
       </div>
 
@@ -89,18 +91,24 @@ export default function IdentifyItem() {
             AI read: {readLine || 'nothing clear'}{res.read.ids?.length ? ` · ID ${res.read.ids.join(', ')}` : ''}
           </div>
           {res.mode === 'exact' && <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 10 }}>✓ Exact match from the tag</div>}
+          {res.mode === 'visual' && (
+            <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 10 }}>
+              Matched by comparing photos with your in-stock catalog. Best match first — confirm on the tag, and check the size on the tag:
+            </div>
+          )}
           {res.mode === 'similar' && (
             <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>
               {res.ids?.length ? `ID ${res.ids.join(', ')} is not in your catalog. ` : 'No readable ID. '}
               Closest styles — tap the right one by its photo (sizes can't be told apart from a photo; check the tag):
             </div>
           )}
-          {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No match found. Try a clearer photo of the tag, or search by FC ID in the Catalog.</div>}
+          {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No confident match{res.checked ? ` among ${res.checked} similar in-stock items` : ''}. Try a photo of the tag (with the number), or search the Catalog by FC ID.</div>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {res.items.map(it => (
-              <div key={it.productId} style={{ display: 'flex', gap: 12, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+            {res.items.map((it, idx) => (
+              <div key={it.productId} style={{ display: 'flex', gap: 12, padding: 10, border: res.mode === 'visual' && idx === 0 ? '2px solid var(--green)' : '1px solid var(--border)', borderRadius: 8 }}>
                 <ProductImage productId={it.productId} size={72} />
                 <div style={{ flex: 1, minWidth: 0 }}>
+                  {it.confidence != null && <div style={{ fontSize: 11, fontWeight: 700, color: idx === 0 ? 'var(--green)' : 'var(--text2)' }}>{idx === 0 ? 'BEST MATCH · ' : ''}{it.confidence}% sure{it.why ? ` — ${it.why}` : ''}</div>}
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{it.productName}</div>
                   <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>
                     FC ID {it.fcId} · {[it.category, it.subcategory].filter(Boolean).join(' > ')}{it.brand ? ` · ${it.brand}` : ''}
