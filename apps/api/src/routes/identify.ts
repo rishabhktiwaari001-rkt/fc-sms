@@ -74,7 +74,8 @@ router.post('/', upload.single('photo'), async (req: AuthRequest, res) => {
 Reply with ONLY a JSON object:
 {
  "ids": [digits-only product/FC IDs actually readable on a tag, 6-10 digits; [] if none],
- "subcategories": [up to 2 values chosen EXACTLY from the SUBCATEGORY LIST, best first],
+ "subcategories": [up to 3 values chosen EXACTLY from the SUBCATEGORY LIST, best first; include every list entry this garment could plausibly be filed under (e.g. a striped turtle-neck top could be T-shirts, Tops or Sweat Shirts & Jackets)],
+ "keywords": [up to 8 lowercase words describing the garment that a catalog product NAME would use, e.g. striped, turtle neck, full sleeves, rib knit, polo, hooded, printed, embroidered, frill, denim, set],
  "brand": "chosen EXACTLY from the BRAND LIST if you can tell (logo/tag), else ''",
  "gender": "boys | girls | unisex | ''",
  "colors": "main colours in plain words",
@@ -120,15 +121,18 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const gender = String(read.gender || '').toLowerCase();
     const col = expand(String(read.colors || ''));
     const all = (await query(`SELECT * FROM "CatalogItem" WHERE storeId=?`, [sid])).rows;
+    const kw: string[] = [...new Set<string>((Array.isArray(read.keywords) ? read.keywords : []).flatMap((k: string) => tokens(String(k))))];
+    const multi = String(read.colors || '').split(/,|&|\band\b/).filter((x: string) => x.trim()).length >= 3;
     const scored = all.map((r: any) => {
       const name = `${r.productName} ${r.subcategory}`.toLowerCase();
       let s = 0;
       if (brand && String(r.brand || r.productName).toLowerCase().includes(brand)) s += 6;
       for (const t of hintWords) if (name.includes(t)) s += 4;
-      for (const t of col) if (name.includes(t)) s += 2;
-      if (subs.includes(r.subcategory)) s += 3;
+      for (const t of kw) if (name.includes(t)) s += 3;
+      for (const t of col) if (name.includes(t)) s += 1;
+      if (multi && /multi\s?colou?r/.test(name)) s += 2;
+      if (subs.includes(r.subcategory)) s += 2;
       if (gender && String(r.gender || '').toLowerCase().startsWith(gender.slice(0, 3))) s += 1;
-      if ((r.quantity || 0) > 0) s += 1; // the item is in the store, so favour in-stock
       return { r, s };
     }).filter((x: any) => x.s > 1).sort((a: any, b: any) => b.s - a.s || (b.r.quantity || 0) - (a.r.quantity || 0));
 
@@ -148,8 +152,8 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const picks = await Promise.all(batches.map(async (b) => {
       const content: any[] = [photo, { type: 'text', text:
         `The FIRST image is a staff photo of the real article in the store${hint ? ` (staff say: "${hint}")` : ''}. After it come numbered catalog photos (studio shots) of candidate items.\n` +
-        `Pick candidates showing the SAME design: matching print/pattern, colour blocks, collar/neckline, trims, and for sets the same top AND bottom. Ignore model, background, lighting, folding or hanger. A similar-but-different style is NOT a match.\n` +
-        `Reply ONLY JSON: {"matches":[{"n":<candidate number>,"confidence":<0-100>,"why":"<10 words>"}]} best first, max 5; empty list if none truly match.` }];
+        `Pick candidates showing the SAME design: matching print/pattern, colour blocks, collar/neckline, trims, and for sets the same top AND bottom. Ignore model, background, lighting, folding or hanger. Be honest: 85+ only if the design clearly matches, 40-70 if similar, under 30 if different.\n` +
+        `Always rank the 5 closest candidates. Reply ONLY JSON: {"matches":[{"n":<candidate number>,"confidence":<0-100>,"why":"<10 words>"}]} best first.` }];
       b.forEach((x: any, i: number) => {
         content.push({ type: 'text', text: `Candidate ${i + 1}: ${x.r.productName}` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/webp', data: x.img } });
@@ -162,8 +166,12 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const merged = picks.flat().sort((a: any, b: any) => b.confidence - a.confidence);
     const extra: Record<string, any> = {}; const chosen: any[] = [];
     for (const m of merged) { if (extra[m.item.productId] || chosen.length >= 5) continue; extra[m.item.productId] = { confidence: m.confidence, why: m.why }; chosen.push(m.item); }
-    if (chosen.length) return res.json({ success: true, mode: 'visual', read, ids, items: await enrich(chosen, extra) });
-    return res.json({ success: true, mode: 'none', read, ids, items: [], checked: usable.length });
+    const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw };
+    if (chosen.length) {
+      const top = extra[chosen[0].productId].confidence;
+      return res.json({ success: true, mode: top >= 50 ? 'visual' : 'weak', read, ids, searched, items: await enrich(chosen, extra) });
+    }
+    return res.json({ success: true, mode: 'none', read, ids, searched, items: [], checked: usable.length });
   } catch (err) {
     res.status(500).json({ success: false, error: String(err instanceof Error ? err.message : err) });
   }

@@ -9,7 +9,8 @@ interface Found {
   confidence?: number; why?: string;
 }
 interface Result {
-  mode: 'exact' | 'visual' | 'similar' | 'text' | 'none';
+  mode: 'exact' | 'visual' | 'weak' | 'similar' | 'text' | 'none';
+  searched?: { items: number; pool: number; subs: string[]; brand: string; keywords: string[] };
   checked?: number;
   read: { ids?: string[]; brand?: string; name?: string; item_type?: string; color?: string; gender?: string; size_text?: string; notes?: string };
   ids?: string[];
@@ -114,6 +115,11 @@ export default function IdentifyItem() {
               Matched by comparing photos with your in-stock catalog. Best match first — confirm on the tag, and check the size on the tag:
             </div>
           )}
+          {res.mode === 'weak' && (
+            <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>
+              Not sure — these look the closest, but none is a clear match. Check each against the item and its tag:
+            </div>
+          )}
           {res.mode === 'text' && (
             <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>Best matches for your description (in-stock first). Check the size on the tag:</div>
           )}
@@ -124,12 +130,17 @@ export default function IdentifyItem() {
             </div>
           )}
           {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No confident match{res.checked ? ` among ${res.checked} similar in-stock items` : ''}. Add the brand or a few words in the description box above and tap Search again, or photograph the tag.</div>}
+          {res.searched && (
+            <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 8 }}>
+              Compared photos of {res.searched.items} catalog items{res.searched.brand ? ` (brand ${res.searched.brand})` : ''}; looked for: {res.searched.keywords.slice(0, 6).join(', ') || '—'}
+            </div>
+          )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {res.items.map((it, idx) => (
               <div key={it.productId} style={{ display: 'flex', gap: 12, padding: 10, border: res.mode === 'visual' && idx === 0 ? '2px solid var(--green)' : '1px solid var(--border)', borderRadius: 8 }}>
                 <ProductImage productId={it.productId} size={72} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  {it.confidence != null && <div style={{ fontSize: 11, fontWeight: 700, color: idx === 0 ? 'var(--green)' : 'var(--text2)' }}>{idx === 0 ? 'BEST MATCH · ' : ''}{it.confidence}% sure{it.why ? ` — ${it.why}` : ''}</div>}
+                  {it.confidence != null && <div style={{ fontSize: 11, fontWeight: 700, color: idx === 0 && res.mode === 'visual' ? 'var(--green)' : 'var(--text2)' }}>{idx === 0 && res.mode === 'visual' ? 'BEST MATCH · ' : ''}{it.confidence}% sure{it.why ? ` — ${it.why}` : ''}</div>}
                   <div style={{ fontWeight: 700, fontSize: 14 }}>{it.productName}</div>
                   <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>
                     FC ID {it.fcId} · {[it.category, it.subcategory].filter(Boolean).join(' > ')}{it.brand ? ` · ${it.brand}` : ''}
