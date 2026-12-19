@@ -1,0 +1,125 @@
+import { useRef, useState } from 'react';
+import { api } from '../lib/api';
+import ProductImage from '../components/ProductImage';
+
+interface Found {
+  productId: string; fcId: string; productName: string; brand?: string; category?: string; subcategory?: string;
+  gender?: string; mrp: number; ctc: number; quantity: number;
+  eoss?: { offer?: string; couponCode?: string; matchedStatus?: string } | null;
+}
+interface Result {
+  mode: 'exact' | 'similar' | 'none';
+  read: { ids?: string[]; brand?: string; name?: string; item_type?: string; color?: string; gender?: string; size_text?: string; notes?: string };
+  ids?: string[];
+  items: Found[];
+}
+
+/** Shrink the phone photo before upload: faster and cheaper, still readable. */
+function shrink(file: File, max = 1400): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(b => (b ? resolve(b) : reject(new Error('Could not read photo'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read photo')); };
+    img.src = url;
+  });
+}
+
+export default function IdentifyItem() {
+  const camRef = useRef<HTMLInputElement>(null);
+  const galRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [res, setRes] = useState<Result | null>(null);
+
+  async function handle(file?: File | null) {
+    if (!file) return;
+    setErr(null); setRes(null); setBusy(true);
+    setPreview(URL.createObjectURL(file));
+    try {
+      const blob = await shrink(file);
+      const form = new FormData();
+      form.append('photo', blob, 'photo.jpg');
+      const r = await api.post('/identify', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setRes(r.data);
+    } catch (e: any) {
+      setErr(e?.response?.data?.error ?? e?.message ?? 'Something went wrong');
+    } finally { setBusy(false); }
+  }
+
+  const readLine = res ? [res.read.brand, res.read.item_type, res.read.color, res.read.size_text && `size ${res.read.size_text}`].filter(Boolean).join(' · ') : '';
+
+  return (
+    <div style={{ maxWidth: 760, margin: '0 auto' }}>
+      <div className="page-header" style={{ marginBottom: 14 }}>
+        <div>
+          <div className="page-title">📷 Identify Item</div>
+          <div className="page-sub">Take a photo of the price tag (best) or the product, and find it in the catalog</div>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 16, marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button className="btn btn-brand" disabled={busy} onClick={() => camRef.current?.click()}>📷 Take photo</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => galRef.current?.click()}>🖼 Choose from gallery</button>
+        </div>
+        <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
+          onChange={e => { handle(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={galRef} type="file" accept="image/*" style={{ display: 'none' }}
+          onChange={e => { handle(e.target.files?.[0]); e.target.value = ''; }} />
+        <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>
+          Tip: get the tag (with the number or barcode) in focus and fill the frame. A tag photo gives an exact match; a product-only photo gives the closest styles to choose from.
+        </div>
+        {preview && <img src={preview} alt="" style={{ marginTop: 12, maxWidth: '100%', maxHeight: 220, borderRadius: 8, border: '1px solid var(--border)' }} />}
+        {busy && <div style={{ marginTop: 12, fontWeight: 600 }}>⏳ Reading photo…</div>}
+        {err && <div style={{ marginTop: 12, color: 'var(--red)' }}>⚠️ {err}</div>}
+      </div>
+
+      {res && (
+        <div className="card" style={{ padding: 16 }}>
+          <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 10 }}>
+            AI read: {readLine || 'nothing clear'}{res.read.ids?.length ? ` · ID ${res.read.ids.join(', ')}` : ''}
+          </div>
+          {res.mode === 'exact' && <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 10 }}>✓ Exact match from the tag</div>}
+          {res.mode === 'similar' && (
+            <div style={{ fontWeight: 700, color: '#b45309', marginBottom: 10 }}>
+              {res.ids?.length ? `ID ${res.ids.join(', ')} is not in your catalog. ` : 'No readable ID. '}
+              Closest styles — tap the right one by its photo (sizes can't be told apart from a photo; check the tag):
+            </div>
+          )}
+          {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No match found. Try a clearer photo of the tag, or search by FC ID in the Catalog.</div>}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {res.items.map(it => (
+              <div key={it.productId} style={{ display: 'flex', gap: 12, padding: 10, border: '1px solid var(--border)', borderRadius: 8 }}>
+                <ProductImage productId={it.productId} size={72} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{it.productName}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 2 }}>
+                    FC ID {it.fcId} · {[it.category, it.subcategory].filter(Boolean).join(' > ')}{it.brand ? ` · ${it.brand}` : ''}
+                  </div>
+                  <div style={{ fontSize: 13, marginTop: 4 }}>
+                    MRP ₹{Number(it.mrp).toLocaleString('en-IN')} · CTC ₹{Number(it.ctc).toLocaleString('en-IN')} · In catalog stock: <b>{it.quantity}</b>
+                  </div>
+                  {it.eoss && (
+                    <div style={{ fontSize: 12, marginTop: 4 }}>
+                      EOSS: <b style={{ color: 'var(--brand)' }}>{it.eoss.offer || '—'}</b>
+                      {it.eoss.couponCode ? ` · Coupon ${it.eoss.couponCode}` : ''} · {it.eoss.matchedStatus}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -18,6 +18,7 @@ import imagesRoutes from './routes/images';
 import cashbookRoutes from './routes/cashbook';
 import retailRoutes from './routes/retail';
 import storeroomRoutes from './routes/storeroom';
+import identifyRoutes from './routes/identify';
 
 const app = express();
 const PORT = process.env.PORT || 4000; // deploy trigger v6
@@ -44,6 +45,7 @@ app.use('/api/images', imagesRoutes);
 app.use('/api/cashbook', cashbookRoutes);
 app.use('/api/retail', retailRoutes);
 app.use('/api/storeroom', storeroomRoutes);
+app.use('/api/identify', identifyRoutes);
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
