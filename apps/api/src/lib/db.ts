@@ -228,6 +228,9 @@ function initSchema() {
   // Migrate: add subcategory to AuditItem (for category-level audits)
   try { db.exec(`ALTER TABLE "AuditItem" ADD COLUMN subcategory TEXT NOT NULL DEFAULT ''`); } catch {}
 
+  // Migrate: catalog description (searched by Identify Item)
+  try { db.exec(`ALTER TABLE "CatalogItem" ADD COLUMN description TEXT`); } catch {}
+
   // Migrate: add EOSS offer/match columns
   try { db.exec(`ALTER TABLE "EossItem" ADD COLUMN offer TEXT`); } catch {}
   try { db.exec(`ALTER TABLE "EossItem" ADD COLUMN couponCode TEXT`); } catch {}

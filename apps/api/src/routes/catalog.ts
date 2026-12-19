@@ -177,11 +177,12 @@ function parseProductLevelCsv(buffer: Buffer) {
   const idxBrand    = headers.findIndex(h => h === 'brand');
   const idxGender   = headers.findIndex(h => h === 'gender');
   const idxAge      = headers.findIndex(h => h === 'age');
+  const idxDesc     = headers.findIndex(h => h === 'productdescription' || h === 'productdesc');
 
   type ProductRow = {
     productId: string; productName: string; quantity: number;
     mrp: number; ctc: number; category: string; subcategory: string;
-    brand: string; gender: string | null; age: string | null;
+    brand: string; gender: string | null; age: string | null; description: string;
   };
 
   // Use a Map to group by productId — same product can appear in multiple
@@ -208,6 +209,7 @@ function parseProductLevelCsv(buffer: Buffer) {
         brand:       cells[idxBrand]?.trim() ?? '',
         gender:      cells[idxGender]?.trim() || null,
         age:         cells[idxAge]?.trim() || null,
+        description: idxDesc >= 0 ? (cells[idxDesc]?.trim() ?? '') : '',
       });
     }
   }
@@ -568,10 +570,10 @@ router.post('/import-inventory', upload.single('file'), async (req: AuthRequest,
       // Quantities are already summed per productId by the parser above.
       for (const p of products) {
         await query(
-          `INSERT INTO "CatalogItem"(id, storeId, fcId, productId, productName, mrp, ctc, brand, category, subcategory, age, gender, quantity)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO "CatalogItem"(id, storeId, fcId, productId, productName, mrp, ctc, brand, category, subcategory, age, gender, quantity, description)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [uid(), req.storeId!, p.productId, p.productId, p.productName,
-           p.mrp, p.ctc, p.brand, p.category, p.subcategory, p.age, p.gender, p.quantity]
+           p.mrp, p.ctc, p.brand, p.category, p.subcategory, p.age, p.gender, p.quantity, p.description]
         );
       }
 

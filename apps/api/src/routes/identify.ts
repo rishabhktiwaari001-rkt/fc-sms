@@ -32,6 +32,8 @@ const SYN: Record<string, string[]> = {
   purple: ['lavender', 'lilac', 'violet', 'mauve'], blue: ['navy', 'teal', 'turquoise', 'aqua', 'denim'], white: ['cream', 'ivory', 'offwhite'],
   yellow: ['mustard', 'lemon'], red: ['maroon', 'wine'], pink: ['peach', 'rose', 'coral'], green: ['olive', 'mint'], grey: ['gray', 'charcoal'], brown: ['beige', 'tan', 'khaki'],
 };
+const normText = (s: string) => String(s || '').toLowerCase().replace(/multicolou?r/g, 'multicolor');
+const colourOf = (name: string) => { const m = String(name || '').match(/ - ([^-]+)$/); return m ? normText(m[1].trim()) : ''; };
 function expand(s: string): string[] {
   const base = tokens(s); const out = new Set(base);
   for (const [k, v] of Object.entries(SYN)) if (base.includes(k) || v.some(x => base.includes(x))) { out.add(k); v.forEach(x => out.add(x)); }
@@ -56,7 +58,10 @@ router.get('/options', async (req: AuthRequest, res) => {
     const ageRows = (await query(`SELECT age FROM "CatalogItem" WHERE storeId=? AND age IS NOT NULL AND age<>'' GROUP BY age`, [sid])).rows.map((r: any) => String(r.age));
     const ageKey = (a: string) => { const m = a.match(/^(\d+)\s*-\s*(\d+)\s*([MY])/i); if (!m) return 1e9; return (m[3].toUpperCase() === 'Y' ? 12 : 1) * 1000 + Number(m[1]) * 10 + Number(m[2]) / 100; };
     const ages = ageRows.filter((a: string) => !/^(0 - 0 M|101 - 101 Y)$/.test(a)).sort((a: string, b: string) => ageKey(a) - ageKey(b));
-    res.json({ success: true, categories: [...cats.entries()].map(([category, subcategories]) => ({ category, subcategories: subcategories.sort() })), brands, ages });
+    const cc = new Map<string, number>();
+    for (const r of (await query(`SELECT productName FROM "CatalogItem" WHERE storeId=?`, [sid])).rows) { const c = colourOf(r.productName); if (c && c.length < 28 && !/\d/.test(c)) cc.set(c, (cc.get(c) || 0) + 1); }
+    const colours = [...cc.entries()].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+    res.json({ success: true, colours, categories: [...cats.entries()].map(([category, subcategories]) => ({ category, subcategories: subcategories.sort() })), brands, ages });
   } catch (err) { res.status(500).json({ success: false, error: String(err) }); }
 });
 
@@ -68,7 +73,8 @@ router.post('/', upload.single('photo'), async (req: AuthRequest, res) => {
     const selSub = String(req.body?.subcategory || '').trim();
     const selBrand = String(req.body?.brand || '').trim();
     const selSize = String(req.body?.size || '').trim();
-    const hardFiltered = !!(selCat || selSub || selBrand || selSize);
+    const selColour = normText(String(req.body?.colour || '').trim());
+    const hardFiltered = !!(selCat || selSub || selBrand || selSize || selColour);
     if (!req.file && !hint && !hardFiltered) return res.status(400).json({ success: false, error: 'Add a photo or type a description' });
 
     const uk = req.user?.id || req.ip || 'anon'; const now = Date.now(); const h = hits.get(uk);
@@ -154,15 +160,23 @@ BRAND LIST: ${brandList.join(' | ')}`;
       const sized = baseScope.filter((r: any) => String(r.age || '') === selSize);
       if (sized.length) { scope = sized; sizeNote = selSize; } else sizeNote = `none in ${selSize} - showing all sizes`;
     }
+    // colour picked by staff = strong filter on the colour at the end of the name (falls back if nothing matches)
+    let colourNote = '';
+    if (selColour) {
+      const coloured = scope.filter((r: any) => colourOf(r.productName) === selColour);
+      if (coloured.length) { scope = coloured; colourNote = selColour; } else colourNote = `none in ${selColour} - showing all colours`;
+    }
     // size read from the tag by AI = soft boost
     const tagAge = (() => { const m = String(read.size_text || '').match(/(\d+)\s*(?:-|to)\s*(\d+)\s*(m|month|y|year)/i); return m ? `${m[1]} - ${m[2]} ${m[3][0].toUpperCase()}` : ''; })();
     const scored = scope.map((r: any) => {
-      const name = `${r.productName} ${r.subcategory}`.toLowerCase();
+      const name = normText(`${r.productName} ${r.subcategory} ${r.description || ''}`);
+      const rc = colourOf(r.productName);
       let s = 0;
       if (brand && String(r.brand || r.productName).toLowerCase().includes(brand)) s += 6;
       for (const t of hintWords) if (name.includes(t)) s += 4;
       for (const t of kw) if (name.includes(t)) s += 3;
       for (const t of col) if (name.includes(t)) s += 1;
+      if (rc && !selColour && col.length && tokens(rc).some((t: string) => col.includes(t))) s += 4;
       if (multi && /multi\s?colou?r/.test(name)) s += 2;
       if (subs.includes(r.subcategory)) s += 2;
       if (!selSize && tagAge && String(r.age || '') === tagAge) s += 3;
@@ -190,7 +204,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
         ` - "colour_match": true only if the MAIN colour is the same as the staff item. The same print in a different colour (e.g. pink vs blue) is false.\n` +
         `Return the ${k} best candidates overall. Reply ONLY JSON: {"item_colour":"<main colour of staff item>","matches":[{"n":<candidate number>,"design":<0-100>,"colour_match":<true|false>,"why":"<10 words>"}]} best first.` }];
       group.forEach((x: any, i: number) => {
-        content.push({ type: 'text', text: `Candidate ${i + 1}: ${x.r.productName}` });
+        content.push({ type: 'text', text: `Candidate ${i + 1}: ${x.r.productName}${x.r.description && !String(x.r.productName).toLowerCase().includes(String(x.r.description).toLowerCase()) ? ' (' + String(x.r.description).slice(0, 90) + ')' : ''}` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/webp', data: x.img } });
       });
       try {
@@ -215,7 +229,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
     }
     const extra: Record<string, any> = {}; const chosen: any[] = [];
     for (const m of final) { const it = m.item.r; if (extra[it.productId] || chosen.length >= 5) continue; extra[it.productId] = { confidence: m.confidence, why: m.why }; chosen.push(it); }
-    const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw, size: sizeNote || tagAge };
+    const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw, size: sizeNote || tagAge, colour: colourNote };
     if (chosen.length) {
       const top = extra[chosen[0].productId].confidence;
       return res.json({ success: true, mode: top >= 50 ? 'visual' : 'weak', read, ids, searched, items: await enrich(chosen, extra) });
