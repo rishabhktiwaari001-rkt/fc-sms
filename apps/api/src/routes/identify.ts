@@ -53,7 +53,10 @@ router.get('/options', async (req: AuthRequest, res) => {
     const cats = new Map<string, string[]>();
     for (const r of rows) { if (!cats.has(r.category)) cats.set(r.category, []); if (r.subcategory) cats.get(r.category)!.push(r.subcategory); }
     const brands = (await query(`SELECT brand FROM "CatalogItem" WHERE storeId=? AND brand IS NOT NULL AND brand<>'' GROUP BY brand ORDER BY COUNT(*) DESC`, [sid])).rows.map((r: any) => r.brand);
-    res.json({ success: true, categories: [...cats.entries()].map(([category, subcategories]) => ({ category, subcategories: subcategories.sort() })), brands });
+    const ageRows = (await query(`SELECT age FROM "CatalogItem" WHERE storeId=? AND age IS NOT NULL AND age<>'' GROUP BY age`, [sid])).rows.map((r: any) => String(r.age));
+    const ageKey = (a: string) => { const m = a.match(/^(\d+)\s*-\s*(\d+)\s*([MY])/i); if (!m) return 1e9; return (m[3].toUpperCase() === 'Y' ? 12 : 1) * 1000 + Number(m[1]) * 10 + Number(m[2]) / 100; };
+    const ages = ageRows.filter((a: string) => !/^(0 - 0 M|101 - 101 Y)$/.test(a)).sort((a: string, b: string) => ageKey(a) - ageKey(b));
+    res.json({ success: true, categories: [...cats.entries()].map(([category, subcategories]) => ({ category, subcategories: subcategories.sort() })), brands, ages });
   } catch (err) { res.status(500).json({ success: false, error: String(err) }); }
 });
 
@@ -64,7 +67,8 @@ router.post('/', upload.single('photo'), async (req: AuthRequest, res) => {
     const selCat = String(req.body?.category || '').trim();
     const selSub = String(req.body?.subcategory || '').trim();
     const selBrand = String(req.body?.brand || '').trim();
-    const hardFiltered = !!(selCat || selSub || selBrand);
+    const selSize = String(req.body?.size || '').trim();
+    const hardFiltered = !!(selCat || selSub || selBrand || selSize);
     if (!req.file && !hint && !hardFiltered) return res.status(400).json({ success: false, error: 'Add a photo or type a description' });
 
     const uk = req.user?.id || req.ip || 'anon'; const now = Date.now(); const h = hits.get(uk);
@@ -140,9 +144,18 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const all = (await query(`SELECT * FROM "CatalogItem" WHERE storeId=?`, [sid])).rows;
     const kw: string[] = [...new Set<string>((Array.isArray(read.keywords) ? read.keywords : []).flatMap((k: string) => tokens(String(k))))];
     const multi = String(read.colors || '').split(/,|&|\band\b/).filter((x: string) => x.trim()).length >= 3;
-    const scope = all.filter((r: any) =>
+    const baseScope = all.filter((r: any) =>
       (!selSub || r.subcategory === selSub) && (!selCat || r.category === selCat) &&
       (!selBrand || String(r.brand || '').toLowerCase() === selBrand.toLowerCase()));
+    // size picked by staff = strong filter (falls back to all sizes if nothing matches)
+    let sizeNote = '';
+    let scope = baseScope;
+    if (selSize) {
+      const sized = baseScope.filter((r: any) => String(r.age || '') === selSize);
+      if (sized.length) { scope = sized; sizeNote = selSize; } else sizeNote = `none in ${selSize} - showing all sizes`;
+    }
+    // size read from the tag by AI = soft boost
+    const tagAge = (() => { const m = String(read.size_text || '').match(/(\d+)\s*(?:-|to)\s*(\d+)\s*(m|month|y|year)/i); return m ? `${m[1]} - ${m[2]} ${m[3][0].toUpperCase()}` : ''; })();
     const scored = scope.map((r: any) => {
       const name = `${r.productName} ${r.subcategory}`.toLowerCase();
       let s = 0;
@@ -152,6 +165,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
       for (const t of col) if (name.includes(t)) s += 1;
       if (multi && /multi\s?colou?r/.test(name)) s += 2;
       if (subs.includes(r.subcategory)) s += 2;
+      if (!selSize && tagAge && String(r.age || '') === tagAge) s += 3;
       if (gender && String(r.gender || '').toLowerCase().startsWith(gender.slice(0, 3))) s += 1;
       return { r, s };
     }).filter((x: any) => hardFiltered || x.s > 1).sort((a: any, b: any) => b.s - a.s || (b.r.quantity || 0) - (a.r.quantity || 0));
@@ -201,7 +215,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
     }
     const extra: Record<string, any> = {}; const chosen: any[] = [];
     for (const m of final) { const it = m.item.r; if (extra[it.productId] || chosen.length >= 5) continue; extra[it.productId] = { confidence: m.confidence, why: m.why }; chosen.push(it); }
-    const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw };
+    const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw, size: sizeNote || tagAge };
     if (chosen.length) {
       const top = extra[chosen[0].productId].confidence;
       return res.json({ success: true, mode: top >= 50 ? 'visual' : 'weak', read, ids, searched, items: await enrich(chosen, extra) });

@@ -10,7 +10,7 @@ interface Found {
 }
 interface Result {
   mode: 'exact' | 'visual' | 'weak' | 'similar' | 'text' | 'none';
-  searched?: { items: number; pool: number; subs: string[]; brand: string; keywords: string[] };
+  searched?: { items: number; pool: number; subs: string[]; brand: string; keywords: string[]; size?: string };
   checked?: number;
   read: { ids?: string[]; brand?: string; name?: string; item_type?: string; color?: string; gender?: string; size_text?: string; notes?: string };
   ids?: string[];
@@ -46,15 +46,16 @@ export default function IdentifyItem() {
   const [res, setRes] = useState<Result | null>(null);
   const [hint, setHint] = useState('');
   const [lastFile, setLastFile] = useState<File | null>(null);
-  const [opts, setOpts] = useState<{ categories: { category: string; subcategories: string[] }[]; brands: string[] }>({ categories: [], brands: [] });
+  const [opts, setOpts] = useState<{ categories: { category: string; subcategories: string[] }[]; brands: string[]; ages: string[] }>({ categories: [], brands: [], ages: [] });
   const [cat, setCat] = useState('');
   const [sub, setSub] = useState('');
   const [brandSel, setBrandSel] = useState('');
+  const [sizeSel, setSizeSel] = useState('');
   useEffect(() => { api.get('/identify/options').then(r => setOpts(r.data)).catch(() => {}); }, []);
   const subOptions = opts.categories.find(c => c.category === cat)?.subcategories ?? [];
 
   async function run(file: File | null, text: string) {
-    if (!file && !text.trim() && !cat && !sub && !brandSel) { setErr('Take a photo, pick a category, or type a description first'); return; }
+    if (!file && !text.trim() && !cat && !sub && !brandSel && !sizeSel) { setErr('Take a photo, pick a category, or type a description first'); return; }
     setErr(null); setRes(null); setBusy(true);
     if (file) setPreview(URL.createObjectURL(file));
     try {
@@ -64,6 +65,7 @@ export default function IdentifyItem() {
       if (cat) form.append('category', cat);
       if (sub) form.append('subcategory', sub);
       if (brandSel) form.append('brand', brandSel);
+      if (sizeSel) form.append('size', sizeSel);
       const r = await api.post('/identify', form, { headers: { 'Content-Type': 'multipart/form-data' } });
       setRes(r.data);
     } catch (e: any) {
@@ -106,6 +108,10 @@ export default function IdentifyItem() {
             <option value="">Brand (optional)</option>
             {opts.brands.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
+          <select value={sizeSel} onChange={e => setSizeSel(e.target.value)} style={selStyle}>
+            <option value="">Size / age (optional)</option>
+            {opts.ages.map(a => <option key={a} value={a}>{a}</option>)}
+          </select>
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <input
@@ -114,7 +120,7 @@ export default function IdentifyItem() {
             placeholder="Brand or description (optional) — e.g. Little Kangaroos duck set"
             style={{ flex: 1, padding: '9px 10px', fontSize: 14, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)' }}
           />
-          <button className="btn btn-brand" disabled={busy || (!hint.trim() && !lastFile && !cat && !sub && !brandSel)} onClick={() => run(lastFile, hint)}>
+          <button className="btn btn-brand" disabled={busy || (!hint.trim() && !lastFile && !cat && !sub && !brandSel && !sizeSel)} onClick={() => run(lastFile, hint)}>
             {res ? 'Search again' : '🔍 Find item'}
           </button>
         </div>
@@ -158,7 +164,7 @@ export default function IdentifyItem() {
           {res.mode === 'none' && <div style={{ fontWeight: 700, color: 'var(--red)' }}>No confident match{res.checked ? ` among ${res.checked} similar in-stock items` : ''}. Add the brand or a few words in the description box above and tap Search again, or photograph the tag.</div>}
           {res.searched && (
             <div style={{ fontSize: 11, color: 'var(--text2)', marginBottom: 8 }}>
-              Compared photos of {res.searched.items} catalog items{res.searched.brand ? ` (brand ${res.searched.brand})` : ''}; looked for: {res.searched.keywords.slice(0, 6).join(', ') || '—'}
+              Compared photos of {res.searched.items} catalog items{res.searched.brand ? ` (brand ${res.searched.brand})` : ''}{res.searched.size ? ` · size ${res.searched.size}` : ''}; looked for: {res.searched.keywords.slice(0, 6).join(', ') || '—'}
             </div>
           )}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
