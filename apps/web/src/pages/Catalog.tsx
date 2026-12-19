@@ -56,6 +56,15 @@ export default function Catalog() {
   // FC Live Price state: productId → 'loading' | 'error' | number | null
   const [fcPrices, setFcPrices] = useState<Record<string, 'loading' | 'error' | number | null>>({});
   const [fetchingAll, setFetchingAll] = useState(false);
+  const [fIdName, setFIdName] = useState('');
+  const [fBrand, setFBrand] = useState('');
+  const [fAge, setFAge] = useState('');
+  const [fGender, setFGender] = useState('');
+  const [fQty, setFQty] = useState('');
+  const [fMrp, setFMrp] = useState('');
+  const [fCtc, setFCtc] = useState('');
+  const clearColFilters = () => { setFIdName(''); setFBrand(''); setFAge(''); setFGender(''); setFQty(''); setFMrp(''); setFCtc(''); };
+  useEffect(() => { clearColFilters(); }, [selCategory, selSubcategory]);
 
   // Reset FC prices when subcategory/products change
   useEffect(() => { setFcPrices({}); setFetchingAll(false); }, [selCategory, selSubcategory]);
@@ -203,7 +212,22 @@ export default function Catalog() {
   const subTotalCtc  = (subcategories ?? []).reduce((s, r) => s + (r.totalCtc || 0), 0);
 
   // Article totals (products is now a flat array from /catalog/categories/:cat/:sub)
-  const artProducts = products ?? [];
+  const allArt = products ?? [];
+  const uniq = (f: (p: ArticleProduct) => string | number | null | undefined) =>
+    [...new Set(allArt.map(f).filter(v => v !== null && v !== undefined && v !== ''))] as (string | number)[];
+  const brandOpts = (uniq(p => p.brand) as string[]).sort();
+  const ageOpts = (uniq(p => p.age) as string[]).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const genderOpts = (uniq(p => String(p.gender || '').toLowerCase()) as string[]).sort();
+  const mrpOpts = (uniq(p => p.mrp) as number[]).sort((a, b) => a - b);
+  const ctcOpts = (uniq(p => p.ctc) as number[]).sort((a, b) => a - b);
+  const anyColFilter = !!(fIdName || fBrand || fAge || fGender || fQty || fMrp || fCtc);
+  const q = fIdName.trim().toLowerCase();
+  const artProducts = allArt.filter(p =>
+    (!q || String(p.productId).toLowerCase().includes(q) || String(p.fcId || '').toLowerCase().includes(q) || p.productName.toLowerCase().includes(q)) &&
+    (!fBrand || p.brand === fBrand) && (!fAge || p.age === fAge) &&
+    (!fGender || String(p.gender || '').toLowerCase() === fGender) &&
+    (!fQty || (fQty === 'in' ? (p.quantity || 0) > 0 : (p.quantity || 0) <= 0)) &&
+    (!fMrp || String(p.mrp) === fMrp) && (!fCtc || String(p.ctc) === fCtc));
   const artTotalQty = artProducts.reduce((s, p) => s + (p.quantity || 0), 0);
   const artTotalMrp = artProducts.reduce((s, p) => s + (p.quantity || 0) * (p.mrp || 0), 0);
   const artTotalCtc = artProducts.reduce((s, p) => s + (p.quantity || 0) * (p.ctc || 0), 0);
@@ -484,7 +508,7 @@ export default function Catalog() {
 
           {/* Products table */}
           <div className="card" style={{ padding: 0 }}>
-            {artProducts.length === 0 ? (
+            {allArt.length === 0 ? (
               <div style={{ padding: 32, textAlign: 'center', color: 'var(--text2)' }}>
                 No products found. Upload the stock CSV to populate the catalog.
               </div>
@@ -515,6 +539,21 @@ export default function Catalog() {
                         <th style={{ textAlign: 'right' }}>MRP</th>
                         <th style={{ textAlign: 'right' }}>CTC</th>
                         <th style={{ textAlign: 'right', minWidth: 110 }}>FC Live Price</th>
+                      </tr>
+                      <tr>
+                        <th></th>
+                        <th><input value={fIdName} onChange={e => setFIdName(e.target.value)} placeholder="ID…" style={{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }} /></th>
+                        <th>
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            <select value={fBrand} onChange={e => setFBrand(e.target.value)} style={{ ...{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }, width: 'auto', flex: 1, minWidth: 90 }}><option value="">Brand: all</option>{brandOpts.map(b => <option key={b} value={b}>{b}</option>)}</select>
+                            <select value={fAge} onChange={e => setFAge(e.target.value)} style={{ ...{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }, width: 'auto', flex: 1, minWidth: 80 }}><option value="">Age: all</option>{ageOpts.map(a => <option key={a} value={a}>{a}</option>)}</select>
+                            <select value={fGender} onChange={e => setFGender(e.target.value)} style={{ ...{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }, width: 'auto', flex: 1, minWidth: 80 }}><option value="">Gender: all</option>{genderOpts.map(g => <option key={g} value={g}>{g}</option>)}</select>
+                          </div>
+                        </th>
+                        <th><select value={fQty} onChange={e => setFQty(e.target.value)} style={{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }}><option value="">All</option><option value="in">In stock</option><option value="out">Zero</option></select></th>
+                        <th><select value={fMrp} onChange={e => setFMrp(e.target.value)} style={{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }}><option value="">All</option>{mrpOpts.map(m => <option key={m} value={String(m)}>{m}</option>)}</select></th>
+                        <th><select value={fCtc} onChange={e => setFCtc(e.target.value)} style={{ width: '100%', fontSize: 12, padding: '4px 4px', borderRadius: 4, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', fontWeight: 400 }}><option value="">All</option>{ctcOpts.map(m => <option key={m} value={String(m)}>{m}</option>)}</select></th>
+                        <th style={{ textAlign: 'right' }}>{anyColFilter && <button className="btn btn-ghost btn-sm" style={{ fontSize: 11, color: 'var(--red)' }} onClick={clearColFilters}>✕ Clear filters</button>}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -587,7 +626,7 @@ export default function Catalog() {
                     </tbody>
                     <tfoot>
                       <tr style={{ background: 'var(--bg2)', fontWeight: 600 }}>
-                        <td colSpan={3} style={{ textAlign: 'right', fontSize: 12, color: 'var(--text2)', paddingRight: 12 }}>Grand Total ({artProducts.length} products)</td>
+                        <td colSpan={3} style={{ textAlign: 'right', fontSize: 12, color: 'var(--text2)', paddingRight: 12 }}>{anyColFilter ? `Filtered Total (${artProducts.length} of ${allArt.length} products)` : `Grand Total (${artProducts.length} products)`}</td>
                         <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtQty(artTotalQty)} Pcs</td>
                         <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtRs(artTotalMrp)}</td>
                         <td style={{ textAlign: 'right', fontWeight: 700 }}>{fmtRs(artTotalCtc)}</td>
