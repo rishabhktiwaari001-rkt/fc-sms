@@ -167,25 +167,40 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const usable = pool.map((r: any, i: number) => ({ r, img: imgs[i] })).filter((x: any) => x.img);
     if (!usable.length) return res.json({ success: true, mode: 'similar', read, ids, items: await enrich(pool.slice(0, 6)) });
 
-    const batches: any[][] = [];
-    for (let i = 0; i < usable.length; i += BATCH) batches.push(usable.slice(i, i + BATCH));
-    const picks = await Promise.all(batches.map(async (b) => {
+    // Compare the staff photo with a group of catalog photos. Colour is a hard requirement.
+    const compare = async (group: any[], k: number): Promise<{ item: any; confidence: number; why: string }[]> => {
       const content: any[] = [photo, { type: 'text', text:
-        `The FIRST image is a staff photo of the real article in the store${hint ? ` (staff say: "${hint}")` : ''}. After it come numbered catalog photos (studio shots) of candidate items.\n` +
-        `Pick candidates showing the SAME design: matching print/pattern, colour blocks, collar/neckline, trims, and for sets the same top AND bottom. Ignore model, background, lighting, folding or hanger. Be honest: 85+ only if the design clearly matches, 40-70 if similar, under 30 if different.\n` +
-        `Always rank the 5 closest candidates. Reply ONLY JSON: {"matches":[{"n":<candidate number>,"confidence":<0-100>,"why":"<10 words>"}]} best first.` }];
-      b.forEach((x: any, i: number) => {
+        `The FIRST image is a staff photo of the real article in the store${hint ? ` (staff say: "${hint}")` : ''}. After it come numbered catalog photos (studio shots); each catalog name ends with its colour.\n` +
+        `Store lighting can tint the photo (navy can look dark blue or black), so judge the true colour. For each candidate you return, give:\n` +
+        ` - "design": 0-100, how well print/pattern, cut, collar/neckline, trims and (for sets) both pieces match. Ignore model, background, folding, hanger.\n` +
+        ` - "colour_match": true only if the MAIN colour is the same as the staff item. The same print in a different colour (e.g. pink vs blue) is false.\n` +
+        `Return the ${k} best candidates overall. Reply ONLY JSON: {"item_colour":"<main colour of staff item>","matches":[{"n":<candidate number>,"design":<0-100>,"colour_match":<true|false>,"why":"<10 words>"}]} best first.` }];
+      group.forEach((x: any, i: number) => {
         content.push({ type: 'text', text: `Candidate ${i + 1}: ${x.r.productName}` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/webp', data: x.img } });
       });
       try {
-        const p = parseJson(await claude(content, 500));
-        return (Array.isArray(p.matches) ? p.matches : []).map((m: any) => ({ item: b[Number(m.n) - 1]?.r, confidence: Number(m.confidence) || 0, why: String(m.why || '') })).filter((m: any) => m.item);
+        const p = parseJson(await claude(content, 700));
+        return (Array.isArray(p.matches) ? p.matches : []).map((m: any) => {
+          const design = Number(m.design) || 0; const colourOk = m.colour_match === true;
+          return { item: group[Number(m.n) - 1], confidence: Math.round(colourOk ? design : design * 0.35), why: String(m.why || '') + (colourOk ? '' : ' (colour differs)') };
+        }).filter((m: any) => m.item);
       } catch { return []; }
-    }));
-    const merged = picks.flat().sort((a: any, b: any) => b.confidence - a.confidence);
+    };
+
+    // Round 1: batches of 30 in parallel, 4 finalists each. Round 2: all finalists head-to-head in one call.
+    const R1 = 30;
+    const groups: any[][] = [];
+    for (let i = 0; i < usable.length; i += R1) groups.push(usable.slice(i, i + R1));
+    let ranked1 = (await Promise.all(groups.map(g => compare(g, 4)))).flat().sort((a, b) => b.confidence - a.confidence);
+    let final = ranked1;
+    if (groups.length > 1 && ranked1.length > 1) {
+      const finalists = ranked1.slice(0, 14).map(m => usable.find((u: any) => u.r.productId === m.item.r.productId)).filter(Boolean);
+      const r2 = await compare(finalists as any[], 5);
+      if (r2.length) final = r2;
+    }
     const extra: Record<string, any> = {}; const chosen: any[] = [];
-    for (const m of merged) { if (extra[m.item.productId] || chosen.length >= 5) continue; extra[m.item.productId] = { confidence: m.confidence, why: m.why }; chosen.push(m.item); }
+    for (const m of final) { const it = m.item.r; if (extra[it.productId] || chosen.length >= 5) continue; extra[it.productId] = { confidence: m.confidence, why: m.why }; chosen.push(it); }
     const searched = { items: usable.length, pool: scored.length, subs, brand: read.brand || '', keywords: kw };
     if (chosen.length) {
       const top = extra[chosen[0].productId].confidence;
