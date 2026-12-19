@@ -1,3 +1,4 @@
+import PrintLabelButton from '../components/PrintLabelButton';
 import React, { useRef, useState } from 'react';
 import { useFetch } from '../hooks/useFetch';
 import ProductImage from '../components/ProductImage';
@@ -222,6 +223,7 @@ export default function EOSS() {
               display: 'flex', alignItems: 'center', gap: 12,
             }}>
               <span style={{ flex: 1 }}>{scanFlash.text}</span>
+              {scanFlash.item && <PrintLabelButton item={{ fcId: scanFlash.item.fcId, productName: scanFlash.item.productName, mrp: scanFlash.item.mrp }} />}
               {scanFlash.item && scanFlash.item.matchedStatus === 'pending' && (
                 <>
                   <button className="btn btn-sm" style={{ background: 'var(--green)', color: '#fff', border: 'none', fontSize: 12 }}

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import ProductImage from '../components/ProductImage';
+import PrintLabelButton from '../components/PrintLabelButton';
 
 interface Found {
   productId: string; fcId: string; productName: string; brand?: string; category?: string; subcategory?: string;
-  gender?: string; mrp: number; ctc: number; quantity: number;
+  gender?: string; age?: string | null; mrp: number; ctc: number; quantity: number;
   eoss?: { id?: string; offer?: string; couponCode?: string; matchedStatus?: string } | null;
   confidence?: number; why?: string;
 }
@@ -200,7 +201,8 @@ export default function IdentifyItem() {
                       {it.eoss.couponCode ? ` · Coupon ${it.eoss.couponCode}` : ''} · {eossMark[it.productId] === 'matched' ? 'matched' : it.eoss.matchedStatus}
                     </div>
                   )}
-                  <div style={{ marginTop: 8 }}>
+                  <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <PrintLabelButton item={{ fcId: it.fcId, productName: it.productName, mrp: it.mrp, age: it.age, brand: it.brand }} />
                     {eossMark[it.productId] === 'matched' || (it.eoss?.matchedStatus === 'matched' && !eossMark[it.productId]) ? (
                       <span className="chip chip-green">Marked matched in EOSS ✓</span>
                     ) : eossMark[it.productId] === 'none' ? (
