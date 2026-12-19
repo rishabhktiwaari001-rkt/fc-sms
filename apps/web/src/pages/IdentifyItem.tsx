@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import ProductImage from '../components/ProductImage';
 
@@ -35,6 +35,8 @@ function shrink(file: File, max = 1400): Promise<Blob> {
   });
 }
 
+const selStyle = { padding: '9px 8px', fontSize: 14, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)', minWidth: 0 } as const;
+
 export default function IdentifyItem() {
   const camRef = useRef<HTMLInputElement>(null);
   const galRef = useRef<HTMLInputElement>(null);
@@ -44,15 +46,24 @@ export default function IdentifyItem() {
   const [res, setRes] = useState<Result | null>(null);
   const [hint, setHint] = useState('');
   const [lastFile, setLastFile] = useState<File | null>(null);
+  const [opts, setOpts] = useState<{ categories: { category: string; subcategories: string[] }[]; brands: string[] }>({ categories: [], brands: [] });
+  const [cat, setCat] = useState('');
+  const [sub, setSub] = useState('');
+  const [brandSel, setBrandSel] = useState('');
+  useEffect(() => { api.get('/identify/options').then(r => setOpts(r.data)).catch(() => {}); }, []);
+  const subOptions = opts.categories.find(c => c.category === cat)?.subcategories ?? [];
 
   async function run(file: File | null, text: string) {
-    if (!file && !text.trim()) { setErr('Take a photo or type a description first'); return; }
+    if (!file && !text.trim() && !cat && !sub && !brandSel) { setErr('Take a photo, pick a category, or type a description first'); return; }
     setErr(null); setRes(null); setBusy(true);
     if (file) setPreview(URL.createObjectURL(file));
     try {
       const form = new FormData();
       if (file) form.append('photo', await shrink(file), 'photo.jpg');
       if (text.trim()) form.append('hint', text.trim());
+      if (cat) form.append('category', cat);
+      if (sub) form.append('subcategory', sub);
+      if (brandSel) form.append('brand', brandSel);
       const r = await api.post('/identify', form, { headers: { 'Content-Type': 'multipart/form-data' } });
       setRes(r.data);
     } catch (e: any) {
@@ -62,7 +73,8 @@ export default function IdentifyItem() {
   function handle(file?: File | null) {
     if (!file) return;
     setLastFile(file);
-    run(file, hint);
+    setPreview(URL.createObjectURL(file));
+    setRes(null); setErr(null);
   }
 
   const readLine = res ? [res.read.brand, (res.read as any).subcategories?.[0], (res.read as any).colors, res.read.size_text && `size ${res.read.size_text}`].filter(Boolean).join(' · ') : '';
@@ -81,15 +93,29 @@ export default function IdentifyItem() {
           <button className="btn btn-brand" disabled={busy} onClick={() => camRef.current?.click()}>📷 Take photo</button>
           <button className="btn btn-ghost" disabled={busy} onClick={() => galRef.current?.click()}>🖼 Choose from gallery</button>
         </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 8, marginTop: 12 }}>
+          <select value={cat} onChange={e => { setCat(e.target.value); setSub(''); }} style={selStyle}>
+            <option value="">Category (optional)</option>
+            {opts.categories.map(c => <option key={c.category} value={c.category}>{c.category}</option>)}
+          </select>
+          <select value={sub} onChange={e => setSub(e.target.value)} disabled={!cat} style={selStyle}>
+            <option value="">Sub-category</option>
+            {subOptions.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select value={brandSel} onChange={e => setBrandSel(e.target.value)} style={selStyle}>
+            <option value="">Brand (optional)</option>
+            {opts.brands.map(b => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <input
             type="text" value={hint} onChange={e => setHint(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') run(lastFile, hint); }}
             placeholder="Brand or description (optional) — e.g. Little Kangaroos duck set"
             style={{ flex: 1, padding: '9px 10px', fontSize: 14, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg1)', color: 'var(--text1)' }}
           />
-          <button className="btn btn-brand" disabled={busy || (!hint.trim() && !lastFile)} onClick={() => run(lastFile, hint)}>
-            {lastFile ? 'Search again' : 'Search'}
+          <button className="btn btn-brand" disabled={busy || (!hint.trim() && !lastFile && !cat && !sub && !brandSel)} onClick={() => run(lastFile, hint)}>
+            {res ? 'Search again' : '🔍 Find item'}
           </button>
         </div>
         <input ref={camRef} type="file" accept="image/*" capture="environment" style={{ display: 'none' }}
@@ -97,7 +123,7 @@ export default function IdentifyItem() {
         <input ref={galRef} type="file" accept="image/*" style={{ display: 'none' }}
           onChange={e => { handle(e.target.files?.[0]); e.target.value = ''; }} />
         <div style={{ fontSize: 12, color: 'var(--text2)', marginTop: 10 }}>
-          Tip: a photo of the tag (with the number) gives an exact match. For a product-only photo, type the brand or a few words — it makes the match much more reliable. You can also search by description alone.
+          Steps: take the photo, pick the Category and Sub-category (and Brand if you know it), then tap Find item. A photo of the tag with its number gives an exact match without any of this.
         </div>
         {preview && <img src={preview} alt="" style={{ marginTop: 12, maxWidth: '100%', maxHeight: 220, borderRadius: 8, border: '1px solid var(--border)' }} />}
         {busy && <div style={{ marginTop: 12, fontWeight: 600 }}>⏳ Reading photo and comparing with your catalog… (about 10 seconds)</div>}

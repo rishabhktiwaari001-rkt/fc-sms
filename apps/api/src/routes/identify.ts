@@ -46,11 +46,26 @@ async function thumb(productId: string): Promise<string | null> {
   } catch { return null; }
 }
 
+router.get('/options', async (req: AuthRequest, res) => {
+  try {
+    const sid = req.storeId!;
+    const rows = (await query(`SELECT category, subcategory, COUNT(*) n FROM "CatalogItem" WHERE storeId=? AND category<>'' GROUP BY category, subcategory ORDER BY n DESC`, [sid])).rows;
+    const cats = new Map<string, string[]>();
+    for (const r of rows) { if (!cats.has(r.category)) cats.set(r.category, []); if (r.subcategory) cats.get(r.category)!.push(r.subcategory); }
+    const brands = (await query(`SELECT brand FROM "CatalogItem" WHERE storeId=? AND brand IS NOT NULL AND brand<>'' GROUP BY brand ORDER BY COUNT(*) DESC`, [sid])).rows.map((r: any) => r.brand);
+    res.json({ success: true, categories: [...cats.entries()].map(([category, subcategories]) => ({ category, subcategories: subcategories.sort() })), brands });
+  } catch (err) { res.status(500).json({ success: false, error: String(err) }); }
+});
+
 router.post('/', upload.single('photo'), async (req: AuthRequest, res) => {
   try {
     if (!process.env.ANTHROPIC_API_KEY) return res.status(500).json({ success: false, error: 'ANTHROPIC_API_KEY is not set on the server' });
     const hint = String(req.body?.hint || '').trim().slice(0, 200);
-    if (!req.file && !hint) return res.status(400).json({ success: false, error: 'Add a photo or type a description' });
+    const selCat = String(req.body?.category || '').trim();
+    const selSub = String(req.body?.subcategory || '').trim();
+    const selBrand = String(req.body?.brand || '').trim();
+    const hardFiltered = !!(selCat || selSub || selBrand);
+    if (!req.file && !hint && !hardFiltered) return res.status(400).json({ success: false, error: 'Add a photo or type a description' });
 
     const uk = req.user?.id || req.ip || 'anon'; const now = Date.now(); const h = hits.get(uk);
     if (!h || now - h.t > 3_600_000) hits.set(uk, { n: 1, t: now });
@@ -91,6 +106,8 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const hl = hint.toLowerCase();
     const hintBrand = brandList.find(b => hl.includes(b.toLowerCase()));
     if (hintBrand) read.brand = hintBrand;
+    if (selSub) read.subcategories = [selSub];
+    if (selBrand) read.brand = selBrand;
     read.hint = hint || undefined;
 
     const idsAll = [...(Array.isArray(read.ids) ? read.ids : []), ...(hint.match(/\d{6,10}/g) || [])];
@@ -123,7 +140,10 @@ BRAND LIST: ${brandList.join(' | ')}`;
     const all = (await query(`SELECT * FROM "CatalogItem" WHERE storeId=?`, [sid])).rows;
     const kw: string[] = [...new Set<string>((Array.isArray(read.keywords) ? read.keywords : []).flatMap((k: string) => tokens(String(k))))];
     const multi = String(read.colors || '').split(/,|&|\band\b/).filter((x: string) => x.trim()).length >= 3;
-    const scored = all.map((r: any) => {
+    const scope = all.filter((r: any) =>
+      (!selSub || r.subcategory === selSub) && (!selCat || r.category === selCat) &&
+      (!selBrand || String(r.brand || '').toLowerCase() === selBrand.toLowerCase()));
+    const scored = scope.map((r: any) => {
       const name = `${r.productName} ${r.subcategory}`.toLowerCase();
       let s = 0;
       if (brand && String(r.brand || r.productName).toLowerCase().includes(brand)) s += 6;
@@ -134,7 +154,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
       if (subs.includes(r.subcategory)) s += 2;
       if (gender && String(r.gender || '').toLowerCase().startsWith(gender.slice(0, 3))) s += 1;
       return { r, s };
-    }).filter((x: any) => x.s > 1).sort((a: any, b: any) => b.s - a.s || (b.r.quantity || 0) - (a.r.quantity || 0));
+    }).filter((x: any) => hardFiltered || x.s > 1).sort((a: any, b: any) => b.s - a.s || (b.r.quantity || 0) - (a.r.quantity || 0));
 
     if (!scored.length) return res.json({ success: true, mode: 'none', read, ids, items: [] });
 
@@ -142,7 +162,7 @@ BRAND LIST: ${brandList.join(' | ')}`;
     if (!photo) return res.json({ success: true, mode: 'text', read, ids, items: await enrich(scored.slice(0, 8).map((x: any) => x.r)) });
 
     // 4) photo + shortlist: compare staff photo with catalog photos in parallel batches
-    const pool = scored.slice(0, BATCH * MAX_BATCHES).map((x: any) => x.r);
+    const pool = scored.slice(0, BATCH * (hardFiltered ? 5 : MAX_BATCHES)).map((x: any) => x.r);
     const imgs = await Promise.all(pool.map((r: any) => thumb(r.productId)));
     const usable = pool.map((r: any, i: number) => ({ r, img: imgs[i] })).filter((x: any) => x.img);
     if (!usable.length) return res.json({ success: true, mode: 'similar', read, ids, items: await enrich(pool.slice(0, 6)) });
