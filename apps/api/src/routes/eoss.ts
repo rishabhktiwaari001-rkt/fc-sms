@@ -69,6 +69,17 @@ router.post('/import', upload.single('file'), async (req: AuthRequest, res) => {
       error: `Cannot find Product Id column. Columns found: ${keys.join(', ')}`
     });
 
+    // Guard: refuse sales / invoice reports (they have customer + invoice columns), ask to confirm a sheet with no Offer column.
+    const nk = keys.map(norm);
+    if (nk.includes('customername') || nk.includes('invoicenumber') || nk.includes('mobileno') || nk.includes('billdate')) {
+      return res.status(400).json({ success: false, code: 'SALES_REPORT',
+        error: 'This looks like a sales report (it has customer / invoice columns), not an EOSS offer sheet. Nothing was changed. Please choose the EOSS sheet.' });
+    }
+    if (!offerKey && String(req.body?.confirm || '') !== '1') {
+      return res.status(409).json({ success: false, code: 'NO_OFFER_COLUMN',
+        error: 'This sheet has no Offer column. Upload it anyway?' });
+    }
+
     const sid = req.storeId!;
 
     // Re-uploading must NEVER wipe scan progress: matched / not-found statuses are kept.

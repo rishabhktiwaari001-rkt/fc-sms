@@ -62,9 +62,18 @@ export default function EOSS() {
     setUploading(true);
     setUploadMsg(null);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const res = await api.post('/eoss/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const send = (confirm: boolean) => {
+        const form = new FormData();
+        form.append('file', file);
+        if (confirm) form.append('confirm', '1');
+        return api.post('/eoss/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+      };
+      let res;
+      try { res = await send(false); }
+      catch (err: any) {
+        if (err?.response?.data?.code === 'NO_OFFER_COLUMN' && window.confirm(`${err.response.data.error}\n\nFile: ${file.name}`)) res = await send(true);
+        else throw err;
+      }
       const d = res.data.data;
       setUploadMsg({ text: `✓ Imported ${d.inserted} products (${d.skipped} skipped). ${d.keptScans ?? 0} earlier scans kept${d.removed ? `, ${d.removed} items no longer in the sheet removed` : ''}.`, ok: true });
       bump();
