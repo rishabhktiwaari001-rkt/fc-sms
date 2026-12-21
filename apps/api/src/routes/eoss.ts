@@ -71,9 +71,9 @@ router.post('/import', upload.single('file'), async (req: AuthRequest, res) => {
 
     const sid = req.storeId!;
 
-    // Clear existing EOSS items for this store
-    await query(`DELETE FROM "EossItem" WHERE storeId=?`, [sid]);
-
+    // Re-uploading must NEVER wipe scan progress: matched / not-found statuses are kept.
+    // Only items that are no longer in the new sheet are removed.
+    const seen = new Set<string>();
     let inserted = 0;
     let skipped  = 0;
 
@@ -82,6 +82,7 @@ router.post('/import', upload.single('file'), async (req: AuthRequest, res) => {
       const offer      = String(row[offerKey]     ?? '').trim() || null;
       const couponCode = String(row[couponKey]    ?? '').trim() || null;
       if (!productId) { skipped++; continue; }
+      seen.add(productId);
 
       // Look up product details from CatalogItem
       const catRes = await query(
@@ -104,18 +105,22 @@ router.post('/import', upload.single('file'), async (req: AuthRequest, res) => {
            productName=excluded.productName, mrp=excluded.mrp, ctc=excluded.ctc,
            brand=excluded.brand, category=excluded.category, subcategory=excluded.subcategory,
            offer=excluded.offer, couponCode=excluded.couponCode,
-           matchedStatus='pending', matchedBy=NULL, matchedAt=NULL,
            updatedAt=datetime('now')`,
         [uid(), sid, productId, productName, mrp, ctc, brand, category, subcategory, offer, couponCode]
       );
       inserted++;
     }
 
+    const existing = (await query(`SELECT fcId FROM "EossItem" WHERE storeId=?`, [sid])).rows;
+    let removed = 0;
+    for (const r of existing) {
+      if (!seen.has(String(r.fcId))) { await query(`DELETE FROM "EossItem" WHERE storeId=? AND fcId=?`, [sid, r.fcId]); removed++; }
+    }
     const stats = await query(
-      `SELECT COUNT(*) as total FROM "EossItem" WHERE storeId=?`, [sid]
+      `SELECT COUNT(*) as total, SUM(CASE WHEN matchedStatus='pending' THEN 0 ELSE 1 END) as kept FROM "EossItem" WHERE storeId=?`, [sid]
     );
 
-    res.json({ success: true, data: { inserted, skipped, total: stats.rows[0].total } });
+    res.json({ success: true, data: { inserted, skipped, removed, total: stats.rows[0].total, keptScans: stats.rows[0].kept || 0 } });
   } catch (err) {
     res.status(500).json({ success: false, error: String(err) });
   }

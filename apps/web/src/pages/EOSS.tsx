@@ -66,7 +66,7 @@ export default function EOSS() {
       form.append('file', file);
       const res = await api.post('/eoss/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
       const d = res.data.data;
-      setUploadMsg({ text: `✓ Imported ${d.inserted} products (${d.skipped} skipped)`, ok: true });
+      setUploadMsg({ text: `✓ Imported ${d.inserted} products (${d.skipped} skipped). ${d.keptScans ?? 0} earlier scans kept${d.removed ? `, ${d.removed} items no longer in the sheet removed` : ''}.`, ok: true });
       bump();
     } catch (err: any) {
       setUploadMsg({ text: `✗ ${err?.response?.data?.error ?? 'Upload failed'}`, ok: false });
