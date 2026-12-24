@@ -113,4 +113,32 @@ router.get('/items', async (req, res) => {
   }
 });
 
+const cleanDesc = (d: any) => String(d || '')
+  .replace(/<\s*br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<li[^>]*>/gi, '• ')
+  .replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim().slice(0, 3000);
+
+// One article + its other in-stock sizes (same product name). No CTC, no quantity.
+router.get('/item/:id', async (req, res) => {
+  try {
+    const store = await publicStore();
+    if (!store) return res.status(404).json({ success: false, error: 'Store not found' });
+    const r = (await query(
+      `SELECT fcId, productId, productName, brand, category, subcategory, age, gender, mrp, description FROM "CatalogItem" WHERE storeId=? AND fcId=? AND ${BASE}`,
+      [store.id, String(req.params.id), ...HIDDEN_CATS])).rows[0];
+    if (!r) return res.status(404).json({ success: false, error: 'This item is no longer in stock' });
+    const sib = (await query(
+      `SELECT fcId, productId, age, mrp FROM "CatalogItem" WHERE storeId=? AND productName=? AND ${BASE}`,
+      [store.id, r.productName, ...HIDDEN_CATS])).rows;
+    const variants = sib.map((v: any) => ({ id: v.fcId, pid: v.productId, age: cleanAge(v.age), mrp: v.mrp }))
+      .sort((a: any, b: any) => ageKey(a.age) - ageKey(b.age));
+    const gmap: Record<string, string> = { male: 'Boys', female: 'Girls', both: 'Unisex' };
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({ success: true, data: {
+      id: r.fcId, pid: r.productId, name: r.productName, brand: r.brand || '', category: r.category, sub: r.subcategory || '',
+      age: cleanAge(r.age), gender: gmap[String(r.gender || '').toLowerCase()] || '', mrp: r.mrp, description: cleanDesc(r.description), variants,
+    } });
+  } catch { res.status(500).json({ success: false, error: 'Something went wrong' }); }
+});
+
 export default router;

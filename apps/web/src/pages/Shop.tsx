@@ -24,6 +24,98 @@ function Thumb({ pid, alt }: { pid: string; alt: string }) {
   return <img src={img(pid)} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} />;
 }
 
+type Detail = Item & { description: string; variants: { id: string; pid: string; age: string; mrp: number }[] };
+const imgFull = (pid: string, l: string) => `https://cdn.fcglcdn.com/brainbees/images/products/438x531/${pid}${l}.webp`;
+const imgThumb = (pid: string, l: string) => `https://cdn.fcglcdn.com/brainbees/images/products/219x265/${pid}${l}.webp`;
+const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f'];
+
+function DetailView({ id, onClose, onPick, qtyIn, setQty, add }: {
+  id: string; onClose: () => void; onPick: (id: string) => void; qtyIn: (id: string) => number;
+  setQty: (id: string, q: number) => void; add: (it: Item) => void;
+}) {
+  const [d, setD] = useState<Detail | null>(null);
+  const [err, setErr] = useState('');
+  const [bad, setBad] = useState<Record<string, boolean>>({});
+  const [cur, setCur] = useState('a');
+
+  useEffect(() => {
+    setD(null); setErr(''); setBad({}); setCur('a');
+    get<Detail>('/api/public/item/' + encodeURIComponent(id)).then(setD).catch(e => setErr(e.message));
+    window.scrollTo(0, 0);
+  }, [id]);
+
+  const letters = LETTERS.filter(l => !bad[l]);
+  const q = d ? qtyIn(d.id) : 0;
+  const lines = (d?.description || '').split('\n').map(x => x.trim()).filter(Boolean);
+
+  return (
+    <div className="shop-detail">
+      <div className="shop-detail-bar">
+        <button onClick={onClose}>← Back</button>
+        <span>{d?.sub || d?.category || ''}</span>
+      </div>
+      {err && <div className="shop-err">{err}</div>}
+      {!d && !err && <div className="shop-empty">Loading…</div>}
+      {d && (
+        <div className="shop-detail-body">
+          <div className="shop-gallery">
+            <div className="shop-bigimg">
+              {bad[cur] ? <div className="shop-noimg">No photo</div> :
+                <img key={d.pid + cur} src={imgFull(d.pid, cur)} alt={d.name} referrerPolicy="no-referrer" onError={() => setBad(b => ({ ...b, [cur]: true }))} />}
+            </div>
+            {letters.length > 1 && (
+              <div className="shop-thumbs">
+                {letters.map(l => (
+                  <button key={l} className={cur === l ? 'on' : ''} onClick={() => setCur(l)} aria-label={`Photo ${l}`}>
+                    <img src={imgThumb(d.pid, l)} alt="" referrerPolicy="no-referrer" onError={() => setBad(b => ({ ...b, [l]: true }))} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="shop-dinfo">
+            {d.brand && <div className="shop-brand">{d.brand}</div>}
+            <h2>{d.name}</h2>
+            <div className="shop-mrp big"><small>MRP</small> {inr(d.mrp)} <em>Inclusive of all taxes</em></div>
+            <div className="shop-meta">
+              {d.gender && <span className="pill alt">{d.gender}</span>}
+              {d.sub && <span className="pill">{d.sub}</span>}
+            </div>
+            {d.variants.length > 0 && (
+              <div className="shop-sizes">
+                <div className="lbl">Age / size</div>
+                <div className="opts">
+                  {d.variants.map(v => (
+                    <button key={v.id} className={v.id === d.id ? 'on' : ''} onClick={() => v.id !== d.id && onPick(v.id)}>
+                      {v.age || 'Free size'}{qtyIn(v.id) > 0 ? ' ✓' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="shop-dbuy">
+              {q === 0 ? <button className="shop-add wide" onClick={() => add(d)}>Add to my list</button> : (
+                <div className="shop-step">
+                  <button onClick={() => setQty(d.id, q - 1)} aria-label="Remove one">−</button>
+                  <span>{q}</span>
+                  <button onClick={() => setQty(d.id, q + 1)} aria-label="Add one more">+</button>
+                </div>
+              )}
+              <small>In stock at our store · code {d.id}</small>
+            </div>
+            {lines.length > 0 && (
+              <div className="shop-desc">
+                <h3>Product details</h3>
+                {lines.map((l, i) => <p key={i}>{l}</p>)}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Shop() {
   const params = new URLSearchParams(window.location.search);
   const locked = params.get('lock') === '1' && !!params.get('category');
@@ -45,6 +137,20 @@ export default function Shop() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
+  const [detailId, setDetailId] = useState(params.get('item') || '');
+  const pushed = useRef(false);
+  const openItem = (id: string) => {
+    if (!detailId) { window.history.pushState(null, '', window.location.href); pushed.current = true; }
+    setDetailId(id);
+  };
+  const closeItem = () => {
+    if (pushed.current) { pushed.current = false; window.history.back(); } else setDetailId('');
+  };
+  useEffect(() => {
+    const onPop = () => { pushed.current = false; setDetailId(new URLSearchParams(window.location.search).get('item') || ''); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   const [cart, setCart] = useState<Record<string, CartLine>>(() => {
     try { return JSON.parse(localStorage.getItem(CART_KEY) || '{}'); } catch { return {}; }
@@ -73,9 +179,10 @@ export default function Shop() {
     if (sort) p.set('sort', sort);
     if (q) p.set('q', q);
     if (locked) p.set('lock', '1');
+    if (detailId) p.set('item', detailId);
     const s = p.toString();
     window.history.replaceState(null, '', window.location.pathname + (s ? '?' + s : ''));
-  }, [category, sub, age, brand, gender, sort, q, locked]);
+  }, [category, sub, age, brand, gender, sort, q, locked, detailId]);
 
   const qs = useCallback((offset: number) => {
     const p = new URLSearchParams();
@@ -167,6 +274,56 @@ export default function Shop() {
   const heading = sub || category || 'All products';
   const filtersActive = !!(age || brand || gender || q);
 
+  const cartSheet = (
+        <div className="shop-sheet-wrap" onClick={() => setCartOpen(false)}>
+          <section className="shop-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="My list">
+            <div className="shop-sheet-head">
+              <h2>My list</h2>
+              <button onClick={() => setCartOpen(false)} aria-label="Close">✕</button>
+            </div>
+            {lines.length === 0 ? <div className="shop-empty">Your list is empty. Tap “Add” on the items you like.</div> : (
+              <>
+                <ul className="shop-lines">
+                  {lines.map(l => (
+                    <li key={l.id}>
+                      <div className="shop-lthumb"><Thumb pid={l.pid} alt="" /></div>
+                      <div className="shop-ltext">
+                        <div className="n">{l.name}</div>
+                        <div className="s">{l.age ? `Size ${l.age} · ` : ''}{inr(l.mrp)}</div>
+                      </div>
+                      <div className="shop-step small">
+                        <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Remove one">−</button>
+                        <span>{l.qty}</span>
+                        <button onClick={() => setQty(l.id, l.qty + 1)} aria-label="Add one more">+</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <div className="shop-total"><span>Total MRP</span><strong>{inr(totalMrp)}</strong></div>
+                <input className="shop-name" value={custName} onChange={e => setCustName(e.target.value)} placeholder="Your name (optional)" />
+                <button className="shop-wa" onClick={sendWhatsApp}>Send on WhatsApp</button>
+                <button className="shop-linkbtn" onClick={() => setCart({})}>Clear my list</button>
+              </>
+            )}
+          </section>
+        </div>
+  );
+
+  if (detailId) {
+    return (
+      <div className="shop">
+        <DetailView id={detailId} onClose={closeItem} onPick={setDetailId} qtyIn={i => cart[i]?.qty || 0} setQty={setQty} add={add} />
+        {count > 0 && !cartOpen && (
+          <button className="shop-float" onClick={() => setCartOpen(true)}>
+            <span>{count} item{count > 1 ? 's' : ''} · {inr(totalMrp)}</span><strong>Review &amp; send</strong>
+          </button>
+        )}
+        {cartOpen && cartSheet}
+        {toast && <div className="shop-toast" role="status">{toast}</div>}
+      </div>
+    );
+  }
+
   return (
     <div className="shop">
       <header className="shop-head">
@@ -241,10 +398,10 @@ export default function Shop() {
             const inCart = cart[it.id]?.qty || 0;
             return (
               <article key={it.id} className="shop-card">
-                <div className="shop-photo"><Thumb pid={it.pid} alt={it.name} /></div>
+                <div className="shop-photo clickable" onClick={() => openItem(it.id)}><Thumb pid={it.pid} alt={it.name} /></div>
                 <div className="shop-info">
                   {it.brand && <div className="shop-brand">{it.brand}</div>}
-                  <h3>{it.name}</h3>
+                  <h3 className="clickable" onClick={() => openItem(it.id)}>{it.name}</h3>
                   <div className="shop-meta">
                     {it.age && <span className="pill">{it.age}</span>}
                     {it.gender && <span className="pill alt">{it.gender}</span>}
@@ -281,40 +438,7 @@ export default function Shop() {
         </button>
       )}
 
-      {cartOpen && (
-        <div className="shop-sheet-wrap" onClick={() => setCartOpen(false)}>
-          <section className="shop-sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label="My list">
-            <div className="shop-sheet-head">
-              <h2>My list</h2>
-              <button onClick={() => setCartOpen(false)} aria-label="Close">✕</button>
-            </div>
-            {lines.length === 0 ? <div className="shop-empty">Your list is empty. Tap “Add” on the items you like.</div> : (
-              <>
-                <ul className="shop-lines">
-                  {lines.map(l => (
-                    <li key={l.id}>
-                      <div className="shop-lthumb"><Thumb pid={l.pid} alt="" /></div>
-                      <div className="shop-ltext">
-                        <div className="n">{l.name}</div>
-                        <div className="s">{l.age ? `Size ${l.age} · ` : ''}{inr(l.mrp)}</div>
-                      </div>
-                      <div className="shop-step small">
-                        <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Remove one">−</button>
-                        <span>{l.qty}</span>
-                        <button onClick={() => setQty(l.id, l.qty + 1)} aria-label="Add one more">+</button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-                <div className="shop-total"><span>Total MRP</span><strong>{inr(totalMrp)}</strong></div>
-                <input className="shop-name" value={custName} onChange={e => setCustName(e.target.value)} placeholder="Your name (optional)" />
-                <button className="shop-wa" onClick={sendWhatsApp}>Send on WhatsApp</button>
-                <button className="shop-linkbtn" onClick={() => setCart({})}>Clear my list</button>
-              </>
-            )}
-          </section>
-        </div>
-      )}
+      {cartOpen && cartSheet}
 
       {toast && <div className="shop-toast" role="status">{toast}</div>}
     </div>
