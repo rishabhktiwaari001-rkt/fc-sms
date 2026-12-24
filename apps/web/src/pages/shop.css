@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap');
 
 .shop {
   --bg: #fff9f3; --card: #ffffff; --ink: #1f2a37; --mute: #6b7683; --line: #f0e4d6;
@@ -125,3 +125,161 @@
 .shop-desc { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; }
 .shop-desc h3 { margin: 0 0 6px; font-size: 16px; font-weight: 800; }
 .shop-desc p { margin: 0 0 6px; color: #3c4756; font-size: 14px; max-width: 65ch; }
+
+/* ===== Premium look (added 24 Dec 2026) ===== */
+/* FirstCry Chowk shop: premium look.
+   Paste at the END of the stylesheet that contains .shop-head,
+   or import this file after it. No HTML or JavaScript changes needed. */
+
+.shop {
+  --bg: #ffffff;
+  --card: #ffffff;
+  --ink: #17211f;
+  --mute: #5f6b68;
+  --line: #e3e8e6;
+  --tile: #f3f5f4;
+  --accent: #0f5c55;
+  --accent-ink: #ffffff;
+  --teal: #0f5c55;
+  --teal-bg: #e8f1ef;
+  --sun: #f3f5f4;
+  --page: 1280px;
+  --gutter: max(16px, calc((100vw - var(--page)) / 2));
+  font-family: Figtree, Nunito, system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Bug fix: ".shop button { color: inherit }" was making these labels dark */
+.shop .shop-cartbtn,
+.shop .shop-add,
+.shop .shop-float,
+.shop .shop-wa,
+.shop .shop-step button { color: #fff; }
+
+/* Header */
+.shop .shop-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px var(--gutter) 0;
+  background: #fff;
+}
+.shop .shop-brandrow { display: contents; }
+.shop .shop-store { font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+.shop .shop-tag { font-size: 13px; }
+.shop .shop-cartbtn { background: var(--accent); font-weight: 600; padding: 11px 20px; }
+.shop .shop-badge { background: #fff; color: var(--accent); font-weight: 700; }
+.shop .shop-search { grid-column: 1 / -1; margin: 0; }
+.shop .shop-search input {
+  height: 46px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--tile);
+  padding: 0 44px 0 20px;
+  font-size: 16px;
+}
+.shop .shop-search input::placeholder { color: var(--mute); }
+.shop .shop-search input:focus { background: #fff; border-color: var(--accent); }
+
+/* Categories become quiet text tabs */
+.shop .shop-chips { grid-column: 1 / -1; gap: 26px; padding: 0; min-width: 0; }
+.shop .shop-chips:not(.sub) button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 10px 0 12px;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--mute);
+}
+.shop .shop-chips:not(.sub) button.on { border-bottom-color: var(--accent); color: var(--ink); font-weight: 600; }
+.shop .shop-chips.sub { gap: 8px; padding-bottom: 12px; }
+.shop .shop-chips.sub button { font-weight: 500; padding: 7px 14px; }
+
+/* Title and filters */
+.shop .shop-main { max-width: none; padding: 28px var(--gutter) 120px; }
+.shop .shop-titlebar h1 { font-size: clamp(26px, 3.2vw, 36px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; }
+.shop .shop-count { font-size: 14px; margin-top: 6px; }
+.shop .shop-share { border: 1px solid var(--line); border-radius: 999px; padding: 9px 16px; font-weight: 500; font-size: 14px; }
+.shop .shop-filters { margin: 20px 0 26px; }
+.shop .shop-filters select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 36px 0 14px;
+  font-size: 14.5px;
+  text-overflow: ellipsis;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%235f6b68' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 14px center;
+}
+
+/* Products: the photo does the work, no boxes around everything */
+.shop .shop-grid { gap: 30px 14px; }
+.shop .shop-card { border: 0; border-radius: 0; background: none; overflow: visible; }
+.shop .shop-photo { border-radius: 14px; overflow: hidden; background: var(--tile); }
+.shop .shop-photo img { mix-blend-mode: multiply; }
+.shop .shop-info { padding: 14px 2px 0; gap: 4px; }
+.shop .shop-brand { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--mute); }
+.shop .shop-info h3 { font-size: 15px; font-weight: 500; line-height: 1.35; -webkit-line-clamp: 2; min-height: 2.7em; }
+.shop .shop-meta { gap: 0; }
+.shop .shop-meta .pill { background: none; color: var(--mute); padding: 0; font-size: 13px; font-weight: 400; }
+.shop .shop-meta .pill + .pill::before { content: "·"; margin: 0 6px; }
+.shop .shop-buy { padding-top: 10px; }
+.shop .shop-mrp { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+.shop .shop-mrp small { font-size: 12px; font-weight: 400; letter-spacing: 0; }
+.shop .shop-add { border-radius: 999px; padding: 10px 20px; font-weight: 600; font-size: 14px; }
+.shop .shop-card .shop-add { background: #fff; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.shop .shop-step { border-radius: 999px; background: var(--accent); }
+.shop .shop-step button { width: 38px; height: 40px; }
+.shop .shop-more button { border: 1px solid var(--ink); border-radius: 999px; padding: 13px 30px; font-weight: 600; }
+
+/* Product page */
+.shop .shop-detail { max-width: 1120px; }
+.shop .shop-bigimg { background: var(--tile); border-radius: 18px; }
+.shop .shop-bigimg img { background: none; mix-blend-mode: multiply; }
+.shop .shop-thumbs button { border-width: 1.5px; }
+.shop .shop-dinfo { gap: 14px; }
+.shop .shop-dinfo h2 { font-size: clamp(22px, 2.6vw, 30px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+.shop .shop-mrp.big { font-size: 28px; }
+.shop .shop-sizes button { min-height: 44px; min-width: 52px; font-weight: 500; }
+.shop .shop-sizes button.on,
+.shop .shop-chips.sub button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.shop .shop-add.wide { padding: 15px 36px; border-radius: 999px; }
+.shop .shop-detail-bar button { border: 1px solid var(--line); border-radius: 999px; font-weight: 500; padding: 9px 16px; }
+
+/* My list sheet */
+.shop .shop-float { background: var(--accent); border-radius: 999px; padding: 15px 24px; font-weight: 600; box-shadow: 0 10px 28px rgba(15, 92, 85, .28); }
+.shop .shop-float strong { color: #fff; }
+.shop .shop-sheet { padding: 22px 20px 26px; }
+.shop .shop-sheet-head h2 { font-weight: 600; letter-spacing: -0.02em; }
+.shop .shop-sheet-head button { width: 44px; height: 44px; background: var(--tile); }
+.shop .shop-lines { gap: 0; }
+.shop .shop-lines li { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 14px 0; }
+.shop .shop-name { height: 48px; border: 1px solid var(--line); font-size: 16px; }
+.shop .shop-wa { background: #14713a; border-radius: 999px; font-weight: 600; }
+
+@media (min-width: 900px) {
+  .shop .shop-head { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 40px; }
+  .shop .shop-search { grid-column: 2; grid-row: 1; }
+  .shop .shop-cartbtn { grid-column: 3; grid-row: 1; }
+  .shop .shop-main { padding-top: 40px; }
+  .shop .shop-filters { max-width: 860px; }
+  .shop .shop-grid { gap: 44px 24px; }
+}
+@media (max-width: 420px) {
+  .shop .shop-buy { flex-wrap: wrap; }
+  .shop .shop-add { padding: 10px 16px; }
+}
+@media (hover: hover) {
+  .shop .shop-card .shop-add:hover { background: var(--accent); color: #fff; }
+  .shop .shop-chips:not(.sub) button:hover { color: var(--ink); }
+  .shop .shop-share:hover, .shop .shop-filters select:hover { border-color: var(--ink); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .shop .shop-photo img { transition: transform .35s ease; }
+  .shop .shop-card:hover .shop-photo img { transform: scale(1.04); }
+}
