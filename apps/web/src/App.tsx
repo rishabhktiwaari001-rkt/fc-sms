@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthContext, createAuthValue } from './hooks/useAuth';
 import Layout from './components/Layout';
 import Login from './pages/Login';
+import Shop from './pages/Shop';
 
 import Dashboard from './pages/Dashboard';
 import Import from './pages/Import';
@@ -42,6 +43,7 @@ export default function App() {
     <AuthContext.Provider value={authValue}>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/shop" element={<Shop />} />
         <Route
           path="/*"
           element={
