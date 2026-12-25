@@ -63,23 +63,13 @@ export default function Dashboard() {
 
   useEffect(() => { api.get('/sales/dsr').then(r => setManual(r.data.data ?? {})).catch(() => { /* walk-ins stay blank */ }); }, []);
 
-  // The chosen period and the matching earlier period
+  // The chosen period. Every comparison on this page is with the same dates last year.
   const range = useMemo(() => {
     if (!meta?.minDate || !meta.maxDate || !period) return null;
     const max = meta.maxDate;
-    let from: string, to: string, pFrom: string, pTo: string;
-    if (/^\d{4}-\d{2}$/.test(period)) {
-      from = period + '-01'; const end = `${period}-${String(daysInMonth(period)).padStart(2, '0')}`; to = end < max ? end : max;
-      const prev = monthAdd(period, -1); pFrom = prev + '-01';
-      pTo = to === end ? addDays(from, -1) : `${prev}-${String(Math.min(+to.slice(8), daysInMonth(prev))).padStart(2, '0')}`;
-    } else {
-      if (period === 'custom') {
-        if (!custom.from || !custom.to || custom.from > custom.to) return null;
-        ({ from, to } = custom);
-      } else { to = max; from = addDays(max, period === '7d' ? -6 : -29); }
-      pTo = addDays(from, -1); pFrom = addDays(pTo, -daysBetween(from, to));
-    }
-    return { from, to, pFrom, pTo, hasPrev: meta.minDate <= pFrom };
+    if (/^\d{4}-\d{2}$/.test(period)) { const end = `${period}-${String(daysInMonth(period)).padStart(2, '0')}`; return { from: period + '-01', to: end < max ? end : max }; }
+    if (period === 'custom') return !custom.from || !custom.to || custom.from > custom.to ? null : { ...custom };
+    return { from: addDays(max, period === '7d' ? -6 : -29), to: max };
   }, [meta, period, custom]);
 
   const key = range ? `${range.from}|${range.to}|${rev}` : '';
@@ -87,8 +77,8 @@ export default function Dashboard() {
     if (!range) return;
     let off = false;
     const get = (from: string, to: string) => api.get('/sales/lines', { params: { from, to } }).then(r => (r.data.data as RawLine[]).map(toLine).filter(isSale));
-    Promise.all([get(range.from, range.to), range.hasPrev ? get(range.pFrom, range.pTo) : Promise.resolve([] as Line[]), meta!.minDate! <= yearBack(range.to) ? get(yearBack(range.from), yearBack(range.to)) : Promise.resolve([] as Line[])])
-      .then(([now, before, past]) => { if (!off) { setLines([...before, ...now]); setLy(past); setLoadedKey(key); setError(''); } })
+    Promise.all([get(range.from, range.to), meta!.minDate! <= yearBack(range.to) ? get(yearBack(range.from), yearBack(range.to)) : Promise.resolve([] as Line[])])
+      .then(([now, past]) => { if (!off) { setLines(now); setLy(past); setLoadedKey(key); setError(''); } })
       .catch(() => { if (!off) setError('Sales could not be loaded. Check your connection and refresh the page.'); });
     return () => { off = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,12 +87,34 @@ export default function Dashboard() {
   const canCost = !!meta?.canManage;
   const busy = !!range && loadedKey !== key;
   const now = useMemo(() => (range ? lines.filter(l => l.date >= range.from && l.date <= range.to) : []), [lines, range]);
-  const before = useMemo(() => (range?.hasPrev ? lines.filter(l => l.date >= range.pFrom && l.date <= range.pTo) : []), [lines, range]);
+  // Last year's lines, moved forward a year so they sit on this year's dates, and cut to the dates both years cover
+  const before = useMemo(() => ly.map(l => ({ ...l, date: yearOn(l.date) })), [ly]);
+  const span = useMemo(() => (range ? sharedSpan(before, range.from, range.to) : null), [before, range]);
   const sel = useMemo(() => now.filter(l => matches(l, f)), [now, f]);
   const total = useMemo(() => aggregate(sel), [sel]);
   const monthSales = useMemo(() => aggregate(now).gsv, [now]); // the target is for the whole store, so filters don't change it
-  const prevTotal = useMemo(() => (before.length && !f.day ? aggregate(before.filter(l => matches(l, f, 'day'))) : null), [before, f]);
   const dsr = useMemo(() => buildDsr(now, ly, manual, range?.from ?? '1', range?.to ?? '0'), [now, ly, manual, range]);
+  // Both sides of each headline comparison. A last-year report compares everything; DSR figures can compare sales only.
+  const yoy = useMemo((): { now: Agg; was: Agg | null; sales: number | null } => {
+    if (span) {
+      const cut = sel.filter(l => l.date >= span[0] && l.date <= span[1]), was = before.filter(l => l.date >= span[0] && l.date <= span[1] && matches(l, f));
+      const a = aggregate(cut), b = aggregate(was);
+      return { now: a, was: was.length ? b : null, sales: b.gsv > 0 ? (a.gsv / b.gsv - 1) * 100 : null };
+    }
+    if (f.cat || f.staff || f.brand) return { now: total, was: null, sales: null };
+    if (f.day) { const d = dsr.days.find(x => x.date === f.day); return { now: total, was: null, sales: d?.ly ? (total.gsv / d.ly - 1) * 100 : null }; }
+    return { now: total, was: null, sales: dsr.growth };
+  }, [span, sel, before, f, total, dsr]);
+  // Growth per category, subcategory or person in the chosen measure. Needs last year's report.
+  const growthBy = (skip: keyof Filters, key: (l: Line) => string) => {
+    const out = new Map<string, number>();
+    if (!span) return out;
+    const cut = (ls: Line[]) => ls.filter(l => l.date >= span[0] && l.date <= span[1] && matches(l, f, skip));
+    const n = new Map(groupBy(cut(now), key).map(x => [x.key, x.a[metric]]));
+    if (metric !== 'mrp') groupBy(cut(before), key).forEach(x => { if (x.a[metric] > 0) out.set(x.key, ((n.get(x.key) ?? 0) / x.a[metric] - 1) * 100); });
+    return out;
+  };
+  const typedLy = useMemo(() => (!before.length && !f.cat && !f.staff && !f.brand ? new Map(dsr.days.filter(d => d.ly > 0).map(d => [d.date, d.ly])) : null), [before, f, dsr]);
   const saveDay = async (key: string, walking: number, lySale: number) => { setManual((await api.put('/sales/dsr', { key, walking, lySale })).data.data); };
   const toggle = (k: keyof Filters, v: string) => setF(o => ({ ...o, [k]: o[k] === v ? undefined : v, ...(k === 'cat' ? { sub: undefined } : {}) }));
   const changePeriod = (p: string) => {
@@ -125,7 +137,7 @@ export default function Dashboard() {
       <header className="sd-head">
         <div>
           <h1>Sales</h1>
-          <p>{user?.storeName}{!yearly && range && meta.lines > 0 ? ` · ${rangeName(range.from, range.to)}` : ''}{meta.maxDate ? ` · saved up to ${dayShort(meta.maxDate)}` : ''}</p>
+          <p>{[!yearly && range && meta.lines > 0 ? `${rangeName(range.from, range.to)}, compared with the same dates last year` : '', meta.maxDate ? `saved up to ${dayShort(meta.maxDate)}` : ''].filter(Boolean).join(' · ')}</p>
         </div>
         {meta.canManage && <Upload onDone={afterImport} primary={!meta.lines} />}
       </header>
@@ -162,17 +174,17 @@ export default function Dashboard() {
           </div>
 
           <div className={busy ? 'sd-body busy' : 'sd-body'} aria-busy={busy}>
-            <Kpis total={total} prev={prevTotal} metric={metric} setMetric={setMetric} canCost={canCost} prevName={range ? rangeName(range.pFrom, range.pTo) : ''} need={<PlanTiles meta={meta} period={period} sales={monthSales} dsr={dsr} />} />
+            <Kpis total={total} yoy={yoy} metric={metric} setMetric={setMetric} canCost={canCost} need={<PlanTiles meta={meta} period={period} sales={monthSales} dsr={dsr} />} />
             <div className="sd-row main">
-              <Trend lines={now.filter(l => matches(l, f, 'day'))} before={before.filter(l => matches(l, f, 'day'))} range={range} metric={metric} grain={grain} setGrain={setGrain} day={f.day} pick={d => toggle('day', d)} />
+              <Trend lines={now.filter(l => matches(l, f, 'day'))} before={before.filter(l => matches(l, f, 'day'))} typedLy={typedLy} range={range} metric={metric} grain={grain} setGrain={setGrain} day={f.day} pick={d => toggle('day', d)} />
               <Target meta={meta} period={period} all={now} onSaved={loadMeta} />
             </div>
             <DailyReport dsr={dsr} meta={meta} period={period} saveDay={saveDay} />
             <div className="sd-row half">
-              <Categories lines={now.filter(l => matches(l, f, f.cat ? 'sub' : 'cat'))} metric={metric} f={f} toggle={toggle} />
+              <Categories lines={now.filter(l => matches(l, f, f.cat ? 'sub' : 'cat'))} metric={metric} f={f} toggle={toggle} growth={growthBy(f.cat ? 'sub' : 'cat', l => (f.cat ? l.sub : l.cat))} />
               <div className="sd-col">
-                <Staff lines={now.filter(l => matches(l, f, 'staff'))} metric={metric} picked={f.staff} pick={s => toggle('staff', s)} />
-                <Attention lines={sel} before={f.day ? [] : before.filter(l => matches(l, f, 'day'))} total={total} canCost={canCost} f={f} toggle={toggle} show={v => { setView(v); document.getElementById('sd-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
+                <Staff lines={now.filter(l => matches(l, f, 'staff'))} metric={metric} picked={f.staff} pick={s => toggle('staff', s)} growth={growthBy('staff', l => l.staff)} />
+                <Attention lines={sel} before={span ? before.filter(l => l.date >= span[0] && l.date <= span[1] && matches(l, f)) : []} span={span} total={total} canCost={canCost} f={f} toggle={toggle} show={v => { setView(v); document.getElementById('sd-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
               </div>
             </div>
             <Detail lines={sel} brandLines={now.filter(l => matches(l, f, 'brand'))} view={view} setView={setView} canCost={canCost} brand={f.brand} pickBrand={b => toggle('brand', b)} />
@@ -200,7 +212,15 @@ function targetPlan(meta: Meta, period: string, sales: number) {
 // Last year comes from an uploaded report when there is one, otherwise from the figures typed into the DSR.
 // Typed figures are compared only on the days that have them, so a half-filled month can't distort growth.
 export interface DsrDay { date: string; a?: Agg; ly: number; lyA?: Agg; walking: number }
-export interface Dsr { days: DsrDay[]; all: Agg; lyAll: Agg; now: number; ly: number; compared: number; source: 'report' | 'typed' | null; growth: number | null }
+export interface Dsr { days: DsrDay[]; all: Agg; cmp: Agg; lyAll: Agg; now: number; ly: number; compared: number; source: 'report' | 'typed' | null; growth: number | null }
+const yearOn = (d: string) => { const y = `${+d.slice(0, 4) + 1}${d.slice(4)}`; return y.endsWith('02-29') ? y.slice(0, 8) + '28' : y; };
+// The dates a last-year report really covers. A gap of up to 3 days at either end is treated as the shop being closed.
+function sharedSpan(before: Line[], from: string, to: string): [string, string] | null {
+  if (!before.length) return null;
+  let a = before[0].date, b = a;
+  for (const l of before) { if (l.date < a) a = l.date; if (l.date > b) b = l.date; }
+  return [daysBetween(from, a) > 3 ? a : from, daysBetween(b, to) > 3 ? b : to];
+}
 function buildDsr(now: Line[], ly: Line[], manual: Manual, from: string, to: string): Dsr {
   const n = new Map(groupBy(now, l => l.date).map(x => [x.key, x.a])), y = new Map(groupBy(ly, l => l.date).map(x => [x.key, x.a]));
   const report = ly.length > 0, days: DsrDay[] = [];
@@ -208,9 +228,10 @@ function buildDsr(now: Line[], ly: Line[], manual: Manual, from: string, to: str
     const m = manual[dsrKey(d)] ?? {}, lyA = report ? y.get(yearBack(d)) : undefined;
     days.push({ date: d, a: n.get(d), lyA, ly: report ? lyA?.gsv ?? 0 : Number(m.lySale) || 0, walking: Number(m.walking) || 0 });
   }
-  const used = report ? days : days.filter(d => d.ly > 0);
+  const span = sharedSpan(ly.map(l => ({ ...l, date: yearOn(l.date) })), from, to), inSpan = (d: string) => !!span && d >= span[0] && d <= span[1];
+  const used = report ? days.filter(d => inSpan(d.date)) : days.filter(d => d.ly > 0);
   const a = used.reduce((t, d) => t + (d.a?.gsv ?? 0), 0), b = used.reduce((t, d) => t + d.ly, 0);
-  return { days, all: aggregate(now), lyAll: aggregate(ly), now: a, ly: b, compared: used.length, source: b > 0 ? (report ? 'report' : 'typed') : null, growth: b > 0 ? (a / b - 1) * 100 : null };
+  return { days, all: aggregate(now), cmp: report ? aggregate(now.filter(l => inSpan(l.date))) : aggregate(now), lyAll: aggregate(ly), now: a, ly: b, compared: used.length, source: b > 0 ? (report ? 'report' : 'typed') : null, growth: b > 0 ? (a / b - 1) * 100 : null };
 }
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${pct(n)}`;
 const jump = (id: string) => { const c = document.getElementById(id); c?.scrollIntoView({ behavior: 'smooth', block: 'center' }); c?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true }); };
@@ -228,7 +249,7 @@ function PlanTiles({ meta, period, sales, dsr }: { meta: Meta; period: string; s
       <button className="sd-kpi plan" onClick={() => jump('sd-dsr')} title="Overall sales against the same dates last year">
         <span className="l">Growth over last year</span>
         <span className={`v ${g === null ? '' : g >= 0 ? 'up' : 'down'}`}>{g === null ? 'No data yet' : `${g >= 0 ? '▲' : '▼'} ${pct(Math.abs(g))}`}</span>
-        <span className="n">{g === null ? 'Upload last year\'s sale report' : dsr.source === 'report' ? `${rsShort(dsr.ly)} on the same dates last year` : `${dsr.compared} of ${dsr.days.length} days have last year's sales`}</span>
+        <span className="n">{g === null ? 'Upload last year\'s sale report' : dsr.compared === dsr.days.length ? `${rsShort(dsr.ly)} on the same dates last year` : `${dsr.compared} of ${dsr.days.length} days have last year's sales`}</span>
       </button>
       <button className="sd-kpi plan" onClick={() => jump('sd-target')} title="Sales so far as a share of the monthly target">
         <span className="l">Target achieved</span><span className="v">{p?.target ? pct((sales / p.target) * 100) : p ? 'Not set' : '–'}</span>
@@ -258,13 +279,14 @@ function DailyReport({ dsr, meta, period, saveDay }: { dsr: Dsr; meta: Meta; per
   const chg = (a: number, b: number) => (b > 0 ? (a / b - 1) * 100 : null);
   const Chg = ({ v }: { v: number | null }) => (v === null ? <span className="sd-mute">–</span> : <span className={v >= 0 ? 'up' : 'down'}>{signed(v)}</span>);
   const dash = <span className="sd-mute">–</span>;
-  const partial = dsr.source === 'typed' && dsr.compared < dsr.days.length; // some days have no last-year figure yet
+  const partial = !!dsr.source && dsr.compared < dsr.days.length; // some days have no last-year figure yet
+  const c = dsr.cmp;
   const rows: [string, string, string | null, number | null][] = [
     [partial ? `Overall sales, ${dsr.compared} matched days` : 'Overall sales', rs(dsr.source ? dsr.now : sale), dsr.source ? rs(dsr.ly) : null, dsr.growth],
-    ['Bills', String(bills), report ? String(lyBills) : null, report ? chg(bills, lyBills) : null],
-    ['Items sold', qty.toLocaleString('en-IN'), report ? lyQty.toLocaleString('en-IN') : null, report ? chg(qty, lyQty) : null],
-    ['Average bill (AVPT)', bills ? rs(sale / bills) : '–', report && lyBills ? rs(dsr.ly / lyBills) : null, report && bills && lyBills ? chg(sale / bills, dsr.ly / lyBills) : null],
-    ['Items per bill (AUPT)', bills ? (qty / bills).toFixed(2) : '–', report && lyBills ? (lyQty / lyBills).toFixed(2) : null, report && bills && lyBills ? chg(qty / bills, lyQty / lyBills) : null],
+    ['Bills', String(c.bills), report ? String(lyBills) : null, report ? chg(c.bills, lyBills) : null],
+    ['Items sold', c.qty.toLocaleString('en-IN'), report ? lyQty.toLocaleString('en-IN') : null, report ? chg(c.qty, lyQty) : null],
+    ['Average bill (AVPT)', c.bills ? rs(c.avg) : '–', report && lyBills ? rs(dsr.ly / lyBills) : null, report && lyBills ? chg(c.avg, dsr.ly / lyBills) : null],
+    ['Items per bill (AUPT)', c.bills ? c.items.toFixed(2) : '–', report && lyBills ? (lyQty / lyBills).toFixed(2) : null, report && lyBills ? chg(c.items, lyQty / lyBills) : null],
   ];
   const list = dsr.days.map((d, i) => ({ d, t: targets[i] })).reverse(), shown = all ? list : list.slice(0, 7);
   const save = async (e: React.FormEvent) => {
@@ -282,7 +304,7 @@ function DailyReport({ dsr, meta, period, saveDay }: { dsr: Dsr; meta: Meta; per
             <thead><tr><th>{first ? rangeName(first, lastDay) : ''}</th><th className="r">This year</th><th className="r">Last year</th><th className="r">Growth</th></tr></thead>
             <tbody>{rows.map(([k, a, b, c], i) => <tr key={k} className={i ? '' : 'lead'}><td>{k}</td><td className="r">{a}</td><td className="r">{b ?? dash}</td><td className="r"><Chg v={c} /></td></tr>)}</tbody>
           </table>
-          <p className="sd-foot">{dsr.source === 'report' ? 'Last year is taken from your saved sale report for the same dates.' : dsr.source === 'typed' ? `Sales are compared only on the ${dsr.compared} days that have a last-year figure.${dsr.compared < dsr.days.length ? ' Upload last year\'s sale report to fill the rest.' : ''}` : first ? `Upload the sale report for ${rangeName(yearBack(first), yearBack(lastDay))} ${yearBack(first).slice(0, 4)} to see growth, or tap a date and type last year's sales.` : ''}</p>
+          <p className="sd-foot">{dsr.source === 'report' ? (partial ? `Last year\'s report covers ${dsr.compared} of these ${dsr.days.length} days, so only those are compared.` : 'Last year is taken from your saved sale report for the same dates.') : dsr.source === 'typed' ? `${partial ? `Sales are compared only on the ${dsr.compared} days that have a last-year figure.` : 'Last year\'s sales come from your DSR.'} Upload the ${yearBack(first).slice(0, 4)} sale report to compare bills, items, categories and staff too.` : first ? `Upload the sale report for ${rangeName(yearBack(first), yearBack(lastDay))} ${yearBack(first).slice(0, 4)} to see growth, or tap a date and type last year's sales.` : ''}</p>
         </div>
         <div className="sd-table">
           <table className="sd-days">
@@ -360,7 +382,7 @@ function Upload({ onDone, primary }: { onDone: () => Promise<void>; primary: boo
 }
 
 // ── Headline numbers. Each one also switches what the charts show ─────────────
-function Kpis({ total, prev, metric, setMetric, canCost, prevName, need }: { total: Agg; prev: Agg | null; metric: Shown; setMetric: (m: Shown) => void; canCost: boolean; prevName: string; need: React.ReactNode }) {
+function Kpis({ total, yoy, metric, setMetric, canCost, need }: { total: Agg; yoy: { now: Agg; was: Agg | null; sales: number | null }; metric: Shown; setMetric: (m: Shown) => void; canCost: boolean; need: React.ReactNode }) {
   const note = (k: Shown): string => {
     if (k === 'mrp') return !total.priced ? 'No MRPs found yet' : total.priced === total.sold ? `${pct((1 - total.pricedGsv / total.pricedMrp) * 100)} average discount` : `At least. MRP known for ${Math.round((total.priced / total.sold) * 100)}% of lines`;
     if (k === 'items') return `${total.qty.toLocaleString('en-IN')} items`;
@@ -369,13 +391,13 @@ function Kpis({ total, prev, metric, setMetric, canCost, prevName, need }: { tot
   return (
     <div className="sd-kpis" role="group" aria-label="Choose what the charts show">
       {ORDER.filter(k => canCost || !METRICS[k].cost).map(k => {
-        const d = prev && k !== 'mrp' && prev[k] > 0 ? ((total[k] - prev[k]) / prev[k]) * 100 : null;
+        const d = k === 'gsv' ? yoy.sales : yoy.was && k !== 'mrp' && yoy.was[k] > 0 ? (yoy.now[k] / yoy.was[k] - 1) * 100 : null;
         return (
           <button key={k} className={metric === k ? 'sd-kpi on' : 'sd-kpi'} aria-pressed={metric === k} title={METRICS[k].hint} onClick={() => setMetric(k)}>
             <span className="l">{METRICS[k].label}</span>
             <span className="v">{METRICS[k].fmt(total[k])}</span>
             <span className="n">{note(k) || METRICS[k].hint}</span>
-            {d !== null && <span className={`d ${Math.abs(d) < 0.5 || k === 'ctc' ? '' : d > 0 ? 'up' : 'down'}`}>{d >= 0 ? '▲' : '▼'} {Math.abs(d).toFixed(0)}% vs {prevName}</span>}
+            {d !== null && <span className={`d ${Math.abs(d) < 0.5 || k === 'ctc' ? '' : d > 0 ? 'up' : 'down'}`}>{d >= 0 ? '▲' : '▼'} {Math.abs(d).toFixed(0)}% vs last year</span>}
           </button>
         );
       })}
@@ -385,7 +407,7 @@ function Kpis({ total, prev, metric, setMetric, canCost, prevName, need }: { tot
 }
 
 // ── Trend ────────────────────────────────────────────────────────────────────
-function Trend({ lines, before, range, metric, grain, setGrain, day, pick }: { lines: Line[]; before: Line[]; range: { from: string; to: string; pFrom: string; pTo: string } | null; metric: Shown; grain: Grain; setGrain: (g: Grain) => void; day?: string; pick: (d: string) => void }) {
+function Trend({ lines, before, typedLy, range, metric, grain, setGrain, day, pick }: { lines: Line[]; before: Line[]; typedLy: Map<string, number> | null; range: { from: string; to: string } | null; metric: Shown; grain: Grain; setGrain: (g: Grain) => void; day?: string; pick: (d: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(700);
   const [hover, setHover] = useState<number | null>(null);
@@ -404,9 +426,15 @@ function Trend({ lines, before, range, metric, grain, setGrain, day, pick }: { l
       for (let d = from; d <= to; d = addDays(d, 1)) { const k = keyOf(d); if (keys[keys.length - 1] !== k) keys.push(k); }
       return keys.map(k => ({ k, a: g.get(k) }));
     };
-    const a = build(lines, range.from, range.to), b = before.length ? build(before, range.pFrom, range.pTo) : [];
-    return a.map((x, i) => ({ k: x.k, a: x.a, v: x.a ? x.a[metric] : 0, p: b[i] ? { k: b[i].k, v: b[i].a ? b[i].a![metric] : 0 } : null }));
-  }, [lines, before, range, metric, grain]);
+    const a = build(lines, range.from, range.to), b = new Map(build(before, range.from, range.to).map(x => [x.k, x.a]));
+    // Typed last-year sales: a week or month is drawn only when all of its days have a figure
+    const typed = new Map<string, number | null>();
+    if (typedLy && metric === 'gsv') for (let d = range.from; d <= range.to; d = addDays(d, 1)) { const k = keyOf(d), v = typedLy.get(d), t = typed.get(k); typed.set(k, v === undefined || t === null ? null : (t ?? 0) + v); }
+    return a.map(x => {
+      const v = before.length ? b.get(x.k)?.[metric] ?? (x.k >= keyOf(before[0].date) && x.k <= keyOf(before[before.length - 1].date) ? 0 : null) : typed.get(x.k) ?? null;
+      return { k: x.k, a: x.a, v: x.a ? x.a[metric] : 0, p: v === null ? null : { v } };
+    });
+  }, [lines, before, typedLy, range, metric, grain]);
 
   const H = 250, L = 46, R = 6, T = 24, B = 24;
   const hi0 = Math.max(0, ...data.map(d => Math.max(d.v, d.p?.v ?? 0))), lo0 = Math.min(0, ...data.map(d => d.v));
@@ -423,6 +451,7 @@ function Trend({ lines, before, range, metric, grain, setGrain, day, pick }: { l
     return `M${l},${y0}V${y1 + s * r}Q${l},${y1} ${l + r},${y1}H${e - r}Q${e},${y1} ${e},${y1 + s * r}V${y0}Z`;
   };
   const grid: number[] = []; for (let g = lo; g <= hi + step / 2; g += step) grid.push(g);
+  const hasPast = data.some(d => d.p);
   const best = data.reduce((m, d, i) => (d.v > (data[m]?.v ?? -Infinity) ? i : m), 0);
   const h = hover !== null ? data[hover] : null;
   return (
@@ -431,7 +460,7 @@ function Trend({ lines, before, range, metric, grain, setGrain, day, pick }: { l
         <h2>{M.label} by {grain}</h2>
         <div className="sd-seg" role="group" aria-label="Group by">{(['day', 'week', 'month'] as Grain[]).map(g => <button key={g} className={grain === g ? 'on' : ''} aria-pressed={grain === g} onClick={() => setGrain(g)}>{g[0].toUpperCase() + g.slice(1)}</button>)}</div>
       </div>
-      {before.length > 0 && <div className="sd-legend"><span><i className="bar" />This period</span><span><i className="line" />Period before</span></div>}
+      {hasPast && <div className="sd-legend"><span><i className="bar" />This year</span><span><i className="line" />Same dates last year</span></div>}
       <div className="sd-plot" ref={box} onPointerLeave={() => setHover(null)}>
         <svg width={w} height={H} role="group" aria-label={`${M.label} by ${grain}`}>
           {grid.map(g => <g key={g}><line x1={L} x2={w - R} y1={y(g)} y2={y(g)} className={Math.abs(g) < step / 1e6 ? 'base' : 'grid'} /><text x={L - 7} y={y(g) + 4} textAnchor="end">{M.axis(g)}</text></g>)}
@@ -444,13 +473,13 @@ function Trend({ lines, before, range, metric, grain, setGrain, day, pick }: { l
               {i % every === 0 && <text x={x(i)} y={H - 6} textAnchor="middle">{grain === 'month' ? name(d.k).slice(0, 3) : grain === 'week' ? dayShort(d.k) : data.length <= 31 && i ? +d.k.slice(8) : dayShort(d.k)}</text>}
             </g>
           ))}
-          {before.length > 0 && <polyline className="prev" points={data.map((d, i) => (d.p ? `${x(i)},${y(d.p.v)}` : '')).filter(Boolean).join(' ')} />}
+          {hasPast && <path className="prev" d={data.map((d, i) => (d.p ? `${i && data[i - 1].p ? 'L' : 'M'}${x(i)},${y(d.p.v)}${(!i || !data[i - 1].p) && !data[i + 1]?.p ? 'h.01' : ''}` : '')).join('')} />}
           {data.length > 1 && data[best].v > 0 && <text className="peak" x={Math.min(w - 32, Math.max(L + 28, x(best)))} y={y(data[best].v) - 7} textAnchor="middle">{M.fmt(data[best].v)}</text>}
         </svg>
         {h && hover !== null && (
           <div className="sd-tipbox" style={{ left: Math.min(w - 176, Math.max(0, x(hover) - 88)), top: 0 }}>
             <b>{M.fmt(h.v)}</b><span>{name(h.k, true)}</span>
-            {h.p && <span>Before, {name(h.p.k)}: {M.fmt(h.p.v)}</span>}
+            {h.p && <span>Last year: {M.fmt(h.p.v)}{h.p.v > 0 ? ` (${signed((h.v / h.p.v - 1) * 100)})` : ''}</span>}
             {metric !== 'bills' && <span>{h.a?.bills ?? 0} bills</span>}
           </div>
         )}
@@ -498,8 +527,10 @@ function Target({ meta, period, all, onSaved }: { meta: Meta; period: string; al
   );
 }
 
+const Yoy = ({ v }: { v?: number }) => (v === undefined ? null : <span className={`yoy ${v >= 0 ? 'up' : 'down'}`}>{v >= 0 ? '▲' : '▼'} {Math.abs(v).toFixed(0)}% on last year</span>);
+
 // ── Categories ───────────────────────────────────────────────────────────────
-function Categories({ lines, metric, f, toggle }: { lines: Line[]; metric: Shown; f: Filters; toggle: (k: keyof Filters, v: string) => void }) {
+function Categories({ lines, metric, f, toggle, growth }: { lines: Line[]; metric: Shown; f: Filters; toggle: (k: keyof Filters, v: string) => void; growth: Map<string, number> }) {
   const inside = !!f.cat, M = METRICS[metric];
   const [all, setAll] = useState(false);
   const g = useMemo(() => groupBy(lines, l => (inside ? l.sub : l.cat)).sort((a, b) => b.a[metric] - a.a[metric]), [lines, inside, metric]);
@@ -514,7 +545,7 @@ function Categories({ lines, metric, f, toggle }: { lines: Line[]; metric: Shown
             <button key={x.key} className={inside && f.sub && !on ? 'dim' : ''} aria-pressed={on} onClick={() => toggle(inside ? 'sub' : 'cat', x.key)}>
               <span className="k">{x.key}</span><span className="val">{M.fmt(v)}</span>
               <span className="track"><i className={v < 0 ? 'neg' : ''} style={{ width: `${(Math.abs(v) / max) * 100}%` }} /></span>
-              <span className="sub">{x.a.qty.toLocaleString('en-IN')} {x.a.qty === 1 ? 'item' : 'items'}</span>
+              <span className="sub">{x.a.qty.toLocaleString('en-IN')} {x.a.qty === 1 ? 'item' : 'items'}<Yoy v={growth.get(x.key)} /></span>
             </button>
           );
         })}
@@ -526,7 +557,7 @@ function Categories({ lines, metric, f, toggle }: { lines: Line[]; metric: Shown
 }
 
 // ── Staff ────────────────────────────────────────────────────────────────────
-function Staff({ lines, metric, picked, pick }: { lines: Line[]; metric: Shown; picked?: string; pick: (s: string) => void }) {
+function Staff({ lines, metric, picked, pick, growth }: { lines: Line[]; metric: Shown; picked?: string; pick: (s: string) => void; growth: Map<string, number> }) {
   const g = useMemo(() => groupBy(lines, l => l.staff).sort((a, b) => b.a[metric] - a.a[metric]), [lines, metric]);
   const M = METRICS[metric], max = Math.max(1e-9, ...g.map(x => Math.abs(x.a[metric])));
   return (
@@ -540,7 +571,7 @@ function Staff({ lines, metric, picked, pick }: { lines: Line[]; metric: Shown; 
             <span className="facts">
               {metric !== 'gsv' && <span><b>{rsShort(x.a.gsv)}</b> sales</span>}
               <span><b>{x.a.bills}</b> bills</span><span><b>{rs(x.a.avg)}</b> average</span><span><b>{x.a.items.toFixed(2)}</b> items a bill</span>
-              <span><b>{Math.round((x.a.smallBills / Math.max(1, x.a.bills)) * 100)}%</b> small bills</span>
+              <span><b>{Math.round((x.a.smallBills / Math.max(1, x.a.bills)) * 100)}%</b> small bills</span><Yoy v={growth.get(x.key)} />
             </span>
           </button>
         ))}
@@ -552,7 +583,7 @@ function Staff({ lines, metric, picked, pick }: { lines: Line[]; metric: Shown; 
 }
 
 // ── Needs attention ──────────────────────────────────────────────────────────
-function Attention({ lines, before, total, canCost, f, toggle, show }: { lines: Line[]; before: Line[]; total: Agg; canCost: boolean; f: Filters; toggle: (k: keyof Filters, v: string) => void; show: (v: View) => void }) {
+function Attention({ lines, before, span, total, canCost, f, toggle, show }: { lines: Line[]; before: Line[]; span: [string, string] | null; total: Agg; canCost: boolean; f: Filters; toggle: (k: keyof Filters, v: string) => void; show: (v: View) => void }) {
   const items = useMemo(() => {
     const out: { t: string; s: string; go: string; act: () => void }[] = [];
     if (canCost) {
@@ -561,16 +592,17 @@ function Attention({ lines, before, total, canCost, f, toggle, show }: { lines: 
       if (!f.cat) groupBy(lines, l => l.cat).filter(x => x.a.gsv >= total.gsv * 0.02 && x.a.margin < 0).sort((a, b) => a.a.margin / a.a.nsv - b.a.margin / b.a.nsv).slice(0, 2)
         .forEach(x => out.push({ t: `${x.key} sold below CTC overall`, s: `Net sales of ${rs(x.a.nsv)} against a CTC of ${rs(x.a.ctc)}.`, go: 'Open category', act: () => toggle('cat', x.key) }));
     }
-    if (before.length && !f.cat) {
-      const p = new Map(groupBy(before, l => l.cat).map(x => [x.key, x.a.gsv])), n = new Map(groupBy(lines, l => l.cat).map(x => [x.key, x.a.gsv]));
+    if (before.length && span && !f.cat) {
+      const cut = lines.filter(l => l.date >= span[0] && l.date <= span[1]);
+      const p = new Map(groupBy(before, l => l.cat).map(x => [x.key, x.a.gsv])), n = new Map(groupBy(cut, l => l.cat).map(x => [x.key, x.a.gsv]));
       [...p].map(([k, v]) => ({ k, v, n: n.get(k) ?? 0 })).filter(x => x.v > 5000 && x.n < x.v * 0.8).sort((a, b) => a.n - a.v - (b.n - b.v)).slice(0, 2)
-        .forEach(x => out.push({ t: `${x.k} is down ${Math.round((1 - x.n / x.v) * 100)}%`, s: `${rsShort(x.n)} now, ${rsShort(x.v)} in the period before.`, go: 'Open category', act: () => toggle('cat', x.k) }));
+        .forEach(x => out.push({ t: `${x.k} is down ${Math.round((1 - x.n / x.v) * 100)}% on last year`, s: `${rsShort(x.n)} now, ${rsShort(x.v)} on the same dates last year.`, go: 'Open category', act: () => toggle('cat', x.k) }));
     }
     if (total.bills >= 10 && total.smallBills / total.bills > 0.4) out.push({ t: `${Math.round((total.smallBills / total.bills) * 100)}% of bills have 2 items or fewer`, s: `${total.smallBills} of ${total.bills} bills. Adding one item to each lifts sales without more footfall.`, go: '', act: () => {} });
     const ret = lines.filter(l => l.qty < 0);
     if (ret.length) out.push({ t: `${rs(-ret.reduce((s, l) => s + l.gsv, 0))} returned`, s: `${ret.length} return lines, already taken off sales.`, go: 'See returns', act: () => show('returns') });
     return out;
-  }, [lines, before, total, canCost, f, toggle, show]);
+  }, [lines, before, span, total, canCost, f, toggle, show]);
   if (!items.length) return null;
   return (
     <section className="sd-card">
