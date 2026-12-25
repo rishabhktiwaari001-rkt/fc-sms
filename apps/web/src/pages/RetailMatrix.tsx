@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
+import { api } from '../lib/api';
 
 interface SaleRow {
   BillDate: Date;
@@ -210,7 +211,7 @@ export default function RetailMatrix() {
 
   // ── Persist targets to server (so they survive across devices/browsers) ──
   const kvPut = (key: string, value: any) => {
-    fetch(`/api/retail/kv/${key}`, { method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify({value}) }).catch(()=>{});
+    api.put(`/retail/kv/${key}`, { value }).catch(()=>{});
   };
   const saveCatTargets = (d: typeof catTargets) => {
     setCatTargets(d);
@@ -230,7 +231,7 @@ export default function RetailMatrix() {
 
   // ── On mount: load persisted targets from server (overwrites stale localStorage) ──
   React.useEffect(() => {
-    fetch('/api/retail/kv').then(r=>r.json()).then((res: any) => {
+    api.get('/retail/kv').then(r=>r.data).then((res: any) => {
       if (!res.success) return;
       const d = res.data || {};
       if (d.rm_cat && typeof d.rm_cat === 'object') {
