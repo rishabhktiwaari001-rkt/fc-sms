@@ -12,6 +12,15 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const SALE = `category NOT IN ('Free Sample Category','GiftCertificate') AND LOWER(name) NOT LIKE '%membership%'`;
 const MONTH = `substr(date,1,7)`;
 
+// sales only carry ProductID (one per size); the catalog knows the matching FC ID
+async function fcIds(sid: string): Promise<Map<string, string>> {
+  const r = (await query(`SELECT productId, fcId FROM "CatalogItem" WHERE storeId=?`, [sid])).rows;
+  return new Map(r.map((x: any) => [String(x.productId), String(x.fcId)]));
+}
+const sizeList = (sizes: Record<string, { qty: number; pid: string }>, fc: Map<string, string>) =>
+  Object.entries(sizes).map(([size, v]) => ({ size: size === '-' ? '' : size, qty: v.qty, pid: v.pid, fcId: fc.get(String(v.pid)) || '' })).sort((a, b) => b.qty - a.qty);
+
+
 router.get('/overview', async (req: AuthRequest, res) => {
   try {
     const sid = req.storeId!;
@@ -40,14 +49,14 @@ router.get('/articles', async (req: AuthRequest, res) => {
     if (req.query.category) { w.push('category=?'); a.push(String(req.query.category)); }
     if (req.query.sub) { w.push('sub=?'); a.push(String(req.query.sub)); }
     const rows = (await query(
-      `SELECT name, brand, category, sub, substr(date,1,4) yr, size, SUM(qty) qty, SUM(gsv) gsv FROM "SaleLine" WHERE ${w.join(' AND ')}
-       GROUP BY name, brand, category, sub, yr, size`, a)).rows;
+      `SELECT name, brand, category, sub, substr(date,1,4) yr, size, productId pid, SUM(qty) qty, SUM(gsv) gsv FROM "SaleLine" WHERE ${w.join(' AND ')}
+       GROUP BY name, brand, category, sub, yr, size, productId`, a)).rows;
     const m = new Map<string, any>();
     for (const r of rows) {
       const k = `${r.name}|${r.category}|${r.sub}`;
       let x = m.get(k); if (!x) { x = { name: r.name, brand: r.brand, category: r.category, sub: r.sub, years: {}, sizes: {}, qty: 0, gsv: 0 }; m.set(k, x); }
       const y = x.years[r.yr] || (x.years[r.yr] = { qty: 0, gsv: 0 }); y.qty += r.qty; y.gsv += r.gsv;
-      if (r.size && r.qty > 0) x.sizes[r.size] = (x.sizes[r.size] || 0) + r.qty;
+      if (r.qty > 0) { const sk = r.size || '-'; const sv = x.sizes[sk] || (x.sizes[sk] = { qty: 0, pid: r.pid }); sv.qty += r.qty; }
       x.qty += r.qty; x.gsv += r.gsv;
     }
     const limit = Math.min(Math.max(Number(req.query.limit) || 60, 1), 300);
@@ -55,7 +64,8 @@ router.get('/articles', async (req: AuthRequest, res) => {
     const stock = (await query(`SELECT productName, SUM(quantity) q FROM "CatalogItem" WHERE storeId=? AND quantity>0 GROUP BY productName`, [sid])).rows;
     const sm = new Map(stock.map((s: any) => [String(s.productName).trim().toLowerCase(), s.q as number]));
     const years = [...new Set(rows.map((r: any) => r.yr))].sort();
-    res.json({ success: true, data: { years, items: top.map(t => ({ ...t, stock: sm.get(String(t.name).trim().toLowerCase()) || 0 })) } });
+    const fc = await fcIds(sid);
+    res.json({ success: true, data: { years, items: top.map(t => ({ ...t, sizes: sizeList(t.sizes, fc), stock: sm.get(String(t.name).trim().toLowerCase()) || 0 })) } });
   } catch (e: any) { res.status(500).json({ success: false, error: e.message }); }
 });
 
@@ -94,17 +104,18 @@ router.get('/plan', async (req: AuthRequest, res) => {
 
     // articles that sold in the base month — do we still hold them?
     const arts = baseKey ? (await query(
-      `SELECT name, brand, category, sub, size, SUM(qty) qty FROM "SaleLine" WHERE storeId=? AND ${SALE} AND ${MONTH}=? GROUP BY name, brand, category, sub, size`, [sid, baseKey])).rows : [];
+      `SELECT name, brand, category, sub, size, productId pid, SUM(qty) qty FROM "SaleLine" WHERE storeId=? AND ${SALE} AND ${MONTH}=? GROUP BY name, brand, category, sub, size, productId`, [sid, baseKey])).rows : [];
     const am = new Map<string, any>();
     for (const r of arts) {
       const k = `${r.name}|${r.category}`; let x = am.get(k);
       if (!x) { x = { name: r.name, brand: r.brand, category: r.category, sub: r.sub, qty: 0, sizes: {} }; am.set(k, x); }
-      x.qty += r.qty; if (r.size && r.qty > 0) x.sizes[r.size] = (x.sizes[r.size] || 0) + r.qty;
+      x.qty += r.qty; if (r.qty > 0) { const sk = r.size || '-'; const sv = x.sizes[sk] || (x.sizes[sk] = { qty: 0, pid: r.pid }); sv.qty += r.qty; }
     }
     const stk = (await query(`SELECT productName, SUM(quantity) q FROM "CatalogItem" WHERE storeId=? AND quantity>0 GROUP BY productName`, [sid])).rows;
     const stkMap = new Map(stk.map((s: any) => [String(s.productName).trim().toLowerCase(), s.q as number]));
+    const fc = await fcIds(sid);
     const articles = [...am.values()].filter(a => a.qty > 0).sort((a, b) => b.qty - a.qty).slice(0, 150)
-      .map(a => ({ ...a, stock: stkMap.get(String(a.name).trim().toLowerCase()) || 0 }));
+      .map(a => ({ ...a, sizes: sizeList(a.sizes, fc), stock: stkMap.get(String(a.name).trim().toLowerCase()) || 0 }));
 
     res.json({ success: true, data: { target, baseKey, factor, growthNote, rows: [...mp.values()], articles, latest } });
   } catch (e: any) { res.status(500).json({ success: false, error: e.message }); }

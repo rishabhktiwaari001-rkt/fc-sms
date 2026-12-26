@@ -4,9 +4,10 @@ import { api } from '../lib/api';
 type Cube = { category: string; sub: string; mk: string; qty: number; gsv: number };
 type MonthInfo = { monthKey: string; firstDate: string; lastDate: string; qty: number; gsv: number };
 type ImportLog = { fromDate: string; toDate: string; lines: number; importedBy: string; importedAt: string };
-type Art = { name: string; brand: string; category: string; sub: string; years: Record<string, { qty: number; gsv: number }>; sizes: Record<string, number>; qty: number; stock: number };
+type SizeRow = { size: string; qty: number; pid: string; fcId: string };
+type Art = { name: string; brand: string; category: string; sub: string; years: Record<string, { qty: number; gsv: number }>; sizes: SizeRow[]; qty: number; stock: number };
 type PlanRow = { category: string; sub: string; base: number; baseGsv: number; stock: number; skus: number };
-type PlanArt = { name: string; brand: string; category: string; sub: string; qty: number; sizes: Record<string, number>; stock: number };
+type PlanArt = { name: string; brand: string; category: string; sub: string; qty: number; sizes: SizeRow[]; stock: number };
 type Plan = { empty?: boolean; target: string; baseKey: string; factor: number; growthNote: string; rows: PlanRow[]; articles: PlanArt[]; latest: string };
 
 const MN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -19,6 +20,13 @@ const th = { textAlign: 'left', padding: '8px 10px', fontSize: 11, fontWeight: 7
 const td = { padding: '7px 10px', fontSize: 13, borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' } as const;
 const num = { ...td, textAlign: 'right' } as const;
 const numh = { ...th, textAlign: 'right' } as const;
+
+const idCell = { ...td, fontFamily: 'var(--mono)', fontSize: 12, lineHeight: 1.7 } as const;
+const lines = (rows: SizeRow[], f: (r: SizeRow) => string) => rows.slice(0, 6).map((r, i) => <div key={i}>{f(r) || '–'}</div>);
+function csvDownload(name: string, head: string[], body: (string | number)[][]) {
+  const t = [head, ...body].map(l => l.map(x => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = name; a.click();
+}
 
 const TABS = ['🗓️ Season map', '🏆 Top articles', '📦 Stocking plan', '📂 Data'];
 
@@ -170,6 +178,7 @@ function TopArticles({ cube }: { cube: Cube[] }) {
         <select style={sel} value={cat} onChange={e => { setCat(e.target.value); setSub(''); }}><option value="">All categories</option>{cats.map(c => <option key={c} value={c}>{c}</option>)}</select>
         {cat && <select style={sel} value={sub} onChange={e => setSub(e.target.value)}><option value="">All sub-categories</option>{subs.map(s => <option key={s} value={s}>{s}</option>)}</select>}
         {busy && <span style={{ fontSize: 12, color: 'var(--text2)' }}>Loading…</span>}
+        {data && data.items.length > 0 && <button className="btn btn-ghost btn-sm" onClick={() => csvDownload(`top-articles-${MN[month - 1]}.csv`, ['Article', 'Brand', 'Category', 'Sub-category', 'Size', 'Product ID', 'FC ID', 'Pieces sold', 'In stock now (all sizes)'], data.items.flatMap(a => (a.sizes.length ? a.sizes : [{ size: '', qty: a.qty, pid: '', fcId: '' }]).map(r => [a.name, a.brand, a.category, a.sub, r.size, r.pid, r.fcId, Math.round(r.qty), a.stock])))}>⬇ Download CSV</button>}
       </div>
       <div style={{ fontSize: 12, color: 'var(--text2)', marginBottom: 8 }}>Best sellers in {MN[month - 1]}, every year side by side. Red stock means you hold none of it today.</div>
       {data && data.items.length === 0 && <div style={{ padding: 20, color: 'var(--text2)' }}>No sales saved for {MN[month - 1]}.</div>}
@@ -178,17 +187,18 @@ function TopArticles({ cube }: { cube: Cube[] }) {
           <thead><tr>
             <th style={th}>#</th><th style={th}>Article</th><th style={th}>Sub-category</th>
             {data.years.map(y => <th key={y} style={numh}>{y} pcs</th>)}
-            <th style={th}>Sizes sold</th><th style={numh}>In stock now</th>
+            <th style={th}>Size sold</th><th style={th}>Product ID</th><th style={th}>FC ID</th><th style={numh}>In stock now</th>
           </tr></thead>
           <tbody>{data.items.map((a, i) => {
-            const sizes = Object.entries(a.sizes).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([s, q]) => `${s} ×${Math.round(q)}`).join(', ');
             return (
               <tr key={a.name + i}>
                 <td style={{ ...td, color: 'var(--text2)' }}>{i + 1}</td>
                 <td style={{ ...td, whiteSpace: 'normal', minWidth: 220, fontWeight: 600 }}>{a.name}{a.brand && <div style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 400 }}>{a.brand}</div>}</td>
                 <td style={{ ...td, color: 'var(--text2)' }}>{a.sub}</td>
                 {data.years.map(y => <td key={y} style={num}>{a.years[y] ? n0(a.years[y].qty) : '–'}</td>)}
-                <td style={{ ...td, color: 'var(--text2)', whiteSpace: 'normal' }}>{sizes}</td>
+                <td style={{ ...td, color: 'var(--text2)', lineHeight: 1.7 }}>{lines(a.sizes, r => `${r.size || 'No size'} ×${Math.round(r.qty)}`)}</td>
+                <td style={idCell}>{lines(a.sizes, r => r.pid)}</td>
+                <td style={idCell}>{lines(a.sizes, r => r.fcId)}</td>
                 <td style={{ ...num, fontWeight: 700, color: a.stock === 0 ? 'var(--red)' : 'var(--text1)' }}>{n0(a.stock)}</td>
               </tr>
             );
@@ -306,15 +316,18 @@ function StockPlan({ months }: { months: MonthInfo[] }) {
 
       {arts.length > 0 && (
         <div style={card}>
-          <div className="card-title">Best sellers of {mlabel(plan.baseKey)} that need stock</div>
+          <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><span>Best sellers of {mlabel(plan.baseKey)} that need stock</span>
+            <button className="btn btn-ghost btn-sm" onClick={() => csvDownload(`restock-${target}.csv`, ['Article', 'Brand', 'Category', 'Sub-category', 'Size', 'Product ID', 'FC ID', 'Sold then', 'In stock now (all sizes)', 'Buy about (article)'], arts.flatMap(a => (a.sizes.length ? a.sizes : [{ size: '', qty: a.qty, pid: '', fcId: '' }]).map(r => [a.name, a.brand, a.category, a.sub, r.size, r.pid, r.fcId, Math.round(r.qty), a.stock, a.buy])))}>⬇ Download CSV</button></div>
           <div className="tbl-wrap"><table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr><th style={th}>Article</th><th style={th}>Sub-category</th><th style={numh}>Sold then</th><th style={th}>Sizes sold</th><th style={numh}>In stock</th><th style={numh}>Buy about</th></tr></thead>
+            <thead><tr><th style={th}>Article</th><th style={th}>Sub-category</th><th style={numh}>Sold then</th><th style={th}>Size sold</th><th style={th}>Product ID</th><th style={th}>FC ID</th><th style={numh}>In stock</th><th style={numh}>Buy about</th></tr></thead>
             <tbody>{arts.map((a, i) => (
               <tr key={a.name + i}>
                 <td style={{ ...td, whiteSpace: 'normal', minWidth: 220, fontWeight: 600 }}>{a.name}{a.brand && <div style={{ fontSize: 11, color: 'var(--text2)', fontWeight: 400 }}>{a.brand}</div>}</td>
                 <td style={{ ...td, color: 'var(--text2)' }}>{a.sub}</td>
                 <td style={num}>{n0(a.qty)}</td>
-                <td style={{ ...td, color: 'var(--text2)', whiteSpace: 'normal' }}>{Object.entries(a.sizes).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([s, q]) => `${s} ×${Math.round(q)}`).join(', ')}</td>
+                <td style={{ ...td, color: 'var(--text2)', lineHeight: 1.7 }}>{lines(a.sizes, r => `${r.size || 'No size'} ×${Math.round(r.qty)}`)}</td>
+                <td style={idCell}>{lines(a.sizes, r => r.pid)}</td>
+                <td style={idCell}>{lines(a.sizes, r => r.fcId)}</td>
                 <td style={{ ...num, color: a.stock === 0 ? 'var(--red)' : 'var(--text1)', fontWeight: 700 }}>{n0(a.stock)}</td>
                 <td style={{ ...num, fontWeight: 700, color: 'var(--brand)' }}>{n0(a.buy)}</td>
               </tr>
