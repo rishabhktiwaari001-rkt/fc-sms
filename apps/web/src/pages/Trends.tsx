@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api';
 
 type Cube = { category: string; sub: string; mk: string; qty: number; gsv: number };
-type MonthInfo = { monthKey: string; firstDate: string; lastDate: string; fileName: string; importedAt: string; qty: number; gsv: number };
-type ImportLog = { fileName: string; importedAt: string; months: string; keptMonths: string; rowsRead: number };
+type MonthInfo = { monthKey: string; firstDate: string; lastDate: string; qty: number; gsv: number };
+type ImportLog = { fromDate: string; toDate: string; lines: number; importedBy: string; importedAt: string };
 type Art = { name: string; brand: string; category: string; sub: string; years: Record<string, { qty: number; gsv: number }>; sizes: Record<string, number>; qty: number; stock: number };
 type PlanRow = { category: string; sub: string; base: number; baseGsv: number; stock: number; skus: number };
 type PlanArt = { name: string; brand: string; category: string; sub: string; qty: number; sizes: Record<string, number>; stock: number };
@@ -332,19 +332,25 @@ function StockPlan({ months }: { months: MonthInfo[] }) {
 function DataTab({ months, imports, onDone }: { months: MonthInfo[]; imports: ImportLog[]; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msgs, setMsgs] = useState<{ ok: boolean; text: string }[]>([]);
-  const [force, setForce] = useState(false);
 
+  const send = (file: File, force: boolean) => {
+    const form = new FormData(); form.append('file', file); if (force) form.append('force', '1');
+    return api.post('/sales/import', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  };
   const onFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []); e.target.value = '';
     if (!files.length) return;
     setBusy(true); const out: { ok: boolean; text: string }[] = [];
     for (const file of files) {
       try {
-        const form = new FormData(); form.append('file', file);
-        const r = await api.post('/trends/import' + (force ? '?force=1' : ''), form, { headers: { 'Content-Type': 'multipart/form-data' } });
+        let r;
+        try { r = await send(file, false); }
+        catch (ex: any) {
+          if (ex.response?.data?.code === 'FEWER_LINES' && window.confirm(`${file.name}\n\n${ex.response.data.error}\n\nReplace the saved dates with this file anyway?`)) r = await send(file, true);
+          else throw ex;
+        }
         const d = r.data.data;
-        out.push({ ok: true, text: `${file.name}: saved ${d.saved.length} month${d.saved.length === 1 ? '' : 's'} (${d.saved.map(mlabel).join(', ') || 'none'}), ${n0(d.rows)} rows.` +
-          (d.kept.length ? ` Kept the fuller data already saved for ${d.kept.map(mlabel).join(', ')}.` : '') });
+        out.push({ ok: true, text: `${file.name}: saved ${n0(d.lines)} sale lines from ${d.from} to ${d.to}.` });
       } catch (ex: any) { out.push({ ok: false, text: `${file.name}: ${ex.response?.data?.error || ex.message}` }); }
     }
     setMsgs(out); setBusy(false); onDone();
@@ -355,17 +361,14 @@ function DataTab({ months, imports, onDone }: { months: MonthInfo[]; imports: Im
       <div style={card}>
         <div className="card-title">Add sales reports</div>
         <div style={{ fontSize: 13, color: 'var(--text2)', marginBottom: 12, lineHeight: 1.5 }}>
-          Upload the Article Sales Report (CSV or Excel) for any period — last year, this year, one month or a full year. You can pick several files at once.
-          Each month is saved separately, so uploading the same report again does not double anything, and a shorter report never overwrites a month that is already saved more fully.
-          Reports opened in Retail Matrix are saved here automatically.
+          Upload the Article Sale Report (CSV) for any period: last year, this year, one month or a full year. You can pick several files at once.
+          This is the same sales history the Dashboard uses, so a report added anywhere shows up here. Dates already saved are replaced, never doubled, and a shorter or filtered file asks before replacing a fuller one.
+          Customer names and numbers are never saved.
         </div>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-          <label style={{ cursor: busy ? 'wait' : 'pointer' }}>
-            <input type="file" accept=".csv,.xlsx,.xls" multiple style={{ display: 'none' }} onChange={onFiles} disabled={busy} />
-            <span className="btn btn-brand">{busy ? '⟳ Saving…' : '📂 Choose report(s)'}</span>
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text2)', display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} /> Replace months even if the file has fewer days</label>
-        </div>
+        <label style={{ cursor: busy ? 'wait' : 'pointer' }}>
+          <input type="file" accept=".csv" multiple style={{ display: 'none' }} onChange={onFiles} disabled={busy} />
+          <span className="btn btn-brand">{busy ? '⟳ Saving…' : '📂 Choose report(s)'}</span>
+        </label>
         {msgs.map((m, i) => <div key={i} style={{ marginTop: 10, fontSize: 13, color: m.ok ? 'var(--green)' : 'var(--red)' }}>{m.ok ? '✓' : '✗'} {m.text}</div>)}
       </div>
 
@@ -373,10 +376,10 @@ function DataTab({ months, imports, onDone }: { months: MonthInfo[]; imports: Im
         <div className="card-title">Months saved ({months.length})</div>
         {months.length === 0 ? <div style={{ color: 'var(--text2)' }}>Nothing yet.</div> : (
           <div className="tbl-wrap"><table style={{ borderCollapse: 'collapse', width: '100%' }}>
-            <thead><tr><th style={th}>Month</th><th style={th}>Days covered</th><th style={numh}>Pieces</th><th style={numh}>Sales</th><th style={th}>From file</th></tr></thead>
+            <thead><tr><th style={th}>Month</th><th style={th}>Days covered</th><th style={numh}>Pieces</th><th style={numh}>Sales</th></tr></thead>
             <tbody>{[...months].reverse().map(m => (
-              <tr key={m.monthKey}><td style={{ ...td, fontWeight: 600 }}>{mlabel(m.monthKey)}</td><td style={{ ...td, color: 'var(--text2)' }}>{m.firstDate.slice(8)}–{m.lastDate.slice(8)}</td>
-                <td style={num}>{n0(m.qty)}</td><td style={num}>{rs(m.gsv)}</td><td style={{ ...td, color: 'var(--text2)' }}>{m.fileName}</td></tr>
+              <tr key={m.monthKey}><td style={{ ...td, fontWeight: 600 }}>{mlabel(m.monthKey)}</td><td style={{ ...td, color: 'var(--text2)' }}>{+m.firstDate.slice(8)}–{+m.lastDate.slice(8)}</td>
+                <td style={num}>{n0(m.qty)}</td><td style={num}>{rs(m.gsv)}</td></tr>
             ))}</tbody>
           </table></div>
         )}
@@ -387,7 +390,7 @@ function DataTab({ months, imports, onDone }: { months: MonthInfo[]; imports: Im
           <div className="card-title">Recent uploads</div>
           {imports.map((i, k) => (
             <div key={k} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-              <b>{i.fileName}</b> · {i.importedAt} · {n0(i.rowsRead)} rows · saved {i.months ? i.months.split(',').map(mlabel).join(', ') : 'none'}{i.keptMonths ? ` · kept existing ${i.keptMonths.split(',').map(mlabel).join(', ')}` : ''}
+              {i.fromDate} to {i.toDate} · {n0(i.lines)} lines · {i.importedBy} · {i.importedAt}
             </div>
           ))}
         </div>

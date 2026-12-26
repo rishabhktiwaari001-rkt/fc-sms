@@ -394,24 +394,6 @@ function initSchema() {
       value TEXT NOT NULL,
       updatedAt TEXT NOT NULL DEFAULT (datetime('now'))
     );
-
-    -- Sales history (month x article totals) for the Sales Trends tab
-    CREATE TABLE IF NOT EXISTS "SaleAgg" (
-      storeId TEXT NOT NULL, monthKey TEXT NOT NULL, productId TEXT NOT NULL,
-      productName TEXT, category TEXT, subcategory TEXT, brand TEXT, size TEXT,
-      qty REAL NOT NULL DEFAULT 0, gsv REAL NOT NULL DEFAULT 0,
-      PRIMARY KEY (storeId, monthKey, productId)
-    );
-    CREATE INDEX IF NOT EXISTS idx_saleagg_cat ON "SaleAgg"(storeId, category, subcategory);
-    CREATE TABLE IF NOT EXISTS "SaleMonth" (
-      storeId TEXT NOT NULL, monthKey TEXT NOT NULL, firstDate TEXT, lastDate TEXT,
-      rowsRead INTEGER, fileName TEXT, importedAt TEXT,
-      PRIMARY KEY (storeId, monthKey)
-    );
-    CREATE TABLE IF NOT EXISTS "SaleImport" (
-      id TEXT PRIMARY KEY, storeId TEXT NOT NULL, fileName TEXT, months TEXT, keptMonths TEXT,
-      rowsRead INTEGER, importedBy TEXT, importedAt TEXT NOT NULL DEFAULT (datetime('now'))
-    );
   `);
 
   // Seed if empty

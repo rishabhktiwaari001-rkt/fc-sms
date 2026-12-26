@@ -285,12 +285,12 @@ export default function RetailMatrix() {
         const processed = processRows(raw);
         if (!processed.length) throw new Error('No valid rows found. Check column names (BillDate, SalesPerson, GSV, Quantity, InvoiceNumber, Category).');
         setRows(processed);
-        // also keep this report in the Sales Trends history (month-wise, safe to repeat)
-        setTrendsMsg('Saving to Sales Trends…');
+        // also keep this report in the saved sales history (Dashboard + Sales Trends). Repeats never double count.
+        setTrendsMsg('Saving to sales history…');
         const form = new FormData(); form.append('file', file);
-        api.post('/trends/import', form, { headers: { 'Content-Type': 'multipart/form-data' } })
-          .then(r => { const d = r.data.data; setTrendsMsg(`Saved to Sales Trends: ${d.saved.length} month(s)${d.kept.length ? `, kept fuller data for ${d.kept.length}` : ''}`); })
-          .catch(() => setTrendsMsg('Could not save to Sales Trends (this report still works here)'));
+        api.post('/sales/import', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+          .then(r => { const d = r.data.data; setTrendsMsg(`Saved to sales history: ${d.lines} lines, ${d.from} to ${d.to}`); })
+          .catch(ex => setTrendsMsg(ex.response?.data?.code === 'FEWER_LINES' ? 'Not saved to sales history: this file has fewer lines than already saved for those dates. Upload it in Sales Trends > Data to replace.' : `Could not save to sales history (${ex.response?.data?.error || ex.message}). This report still works here.`));
       } catch (ex: any) { setError(ex.message); }
       setLoading(false);
     };
