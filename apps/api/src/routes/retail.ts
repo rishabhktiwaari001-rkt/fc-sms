@@ -1,7 +1,11 @@
 import { Router } from 'express';
 import { query } from '../lib/db';
+import { authenticate } from '../middleware/auth';
 
 const router = Router();
+
+// Targets and salary data live here: signed-in users only
+router.use(authenticate);
 
 // GET /api/retail/kv  — return all key-value pairs as { key: parsedValue }
 router.get('/kv', async (_req, res) => {

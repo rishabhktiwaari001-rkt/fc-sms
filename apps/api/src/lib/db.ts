@@ -396,6 +396,40 @@ function initSchema() {
     );
   `);
 
+  // Migrate: SaleLine — FirstCry Article Sale Report lines (no customer names or numbers)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS "SaleLine" (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      storeId TEXT NOT NULL,
+      date TEXT NOT NULL,
+      invoice TEXT NOT NULL,
+      staff TEXT NOT NULL DEFAULT '',
+      productId TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT '',
+      sub TEXT NOT NULL DEFAULT '',
+      brand TEXT NOT NULL DEFAULT '',
+      size TEXT NOT NULL DEFAULT '',
+      qty INTEGER NOT NULL DEFAULT 0,
+      gsv REAL NOT NULL DEFAULT 0,
+      nsv REAL NOT NULL DEFAULT 0,
+      margin REAL NOT NULL DEFAULT 0,
+      mrp REAL,
+      FOREIGN KEY (storeId) REFERENCES "Store"(id)
+    );
+    CREATE INDEX IF NOT EXISTS SaleLine_store_date ON "SaleLine"(storeId, date);
+    CREATE INDEX IF NOT EXISTS SaleLine_store_product ON "SaleLine"(storeId, productId);
+    CREATE TABLE IF NOT EXISTS "SaleImport" (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      storeId TEXT NOT NULL,
+      fromDate TEXT NOT NULL,
+      toDate TEXT NOT NULL,
+      lines INTEGER NOT NULL,
+      importedBy TEXT NOT NULL DEFAULT '',
+      importedAt TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
   // Seed if empty
   const count = (db.prepare('SELECT COUNT(*) as c FROM "Store"').get() as any).c;
   if (count === 0) {
