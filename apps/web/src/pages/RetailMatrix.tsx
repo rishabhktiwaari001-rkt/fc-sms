@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import * as XLSX from 'xlsx';
+import { api } from '../lib/api';
 
 interface SaleRow {
   BillDate: Date;
@@ -144,6 +145,7 @@ function buildStaffStats(rows: SaleRow[]): StaffStat[] {
 export default function RetailMatrix() {
   const [rows, setRows] = useState<SaleRow[]>([]);
   const [fileName, setFileName] = useState('');
+  const [trendsMsg, setTrendsMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState(0);
@@ -283,6 +285,12 @@ export default function RetailMatrix() {
         const processed = processRows(raw);
         if (!processed.length) throw new Error('No valid rows found. Check column names (BillDate, SalesPerson, GSV, Quantity, InvoiceNumber, Category).');
         setRows(processed);
+        // also keep this report in the Sales Trends history (month-wise, safe to repeat)
+        setTrendsMsg('Saving to Sales Trends…');
+        const form = new FormData(); form.append('file', file);
+        api.post('/trends/import', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+          .then(r => { const d = r.data.data; setTrendsMsg(`Saved to Sales Trends: ${d.saved.length} month(s)${d.kept.length ? `, kept fuller data for ${d.kept.length}` : ''}`); })
+          .catch(() => setTrendsMsg('Could not save to Sales Trends (this report still works here)'));
       } catch (ex: any) { setError(ex.message); }
       setLoading(false);
     };
@@ -431,6 +439,8 @@ export default function RetailMatrix() {
           ✗ {error}
         </div>
       )}
+
+      {trendsMsg && <div style={{ marginBottom: 10, fontSize: 12, color: 'var(--text2)' }}>📈 {trendsMsg}</div>}
 
       {!rows.length && !loading && activeTab < 6 && (
         <div style={{ ...card, padding: 48, textAlign: 'center', color: 'var(--text2)' }}>

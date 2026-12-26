@@ -28,6 +28,7 @@ const NAV = [
   { path: '/matrix',   icon: '📊', label: 'Retail Matrix' },
   { path: '/ordering-gap', icon: '🛒', label: 'Ordering Gap' },
   { path: '/size-gap', icon: '📐', label: 'Size Gap & Cover' },
+  { path: '/trends', icon: '📈', label: 'Sales Trends' },
   { path: '/identify', icon: '📷', label: 'Identify Item' },
   { section: 'ADMIN' },
   { path: '/staff',    icon: '👤', label: 'Staff' },
@@ -49,7 +50,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/cashbook':  'Cashbook',     '/billing':  'Manual Billing',
   '/sr':        'Stock Return', '/eoss':     'EOSS',
   '/members':   'Members',      '/pod':      'POD Training',
-  '/matrix':    'Retail Matrix','/ordering-gap': 'Ordering Gap','/size-gap': 'Size Gap & Cover','/identify': 'Identify Item','/staff':    'Staff',
+  '/matrix':    'Retail Matrix','/ordering-gap': 'Ordering Gap','/size-gap': 'Size Gap & Cover','/identify': 'Identify Item','/trends': 'Sales Trends','/staff':    'Staff',
   '/stores':    'Stores',   '/storeroom': 'Store Room',
 };
 

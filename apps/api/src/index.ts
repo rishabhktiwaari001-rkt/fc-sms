@@ -20,6 +20,7 @@ import retailRoutes from './routes/retail';
 import storeroomRoutes from './routes/storeroom';
 import identifyRoutes from './routes/identify';
 import publicRoutes from './routes/public';
+import trendsRoutes from './routes/trends';
 
 const app = express();
 const PORT = process.env.PORT || 4000; // deploy trigger v6
@@ -47,6 +48,7 @@ app.use('/api/cashbook', cashbookRoutes);
 app.use('/api/retail', retailRoutes);
 app.use('/api/storeroom', storeroomRoutes);
 app.use('/api/identify', identifyRoutes);
+app.use('/api/trends', trendsRoutes);
 app.use('/api/public', publicRoutes); // customer catalog: no login, MRP-only
 
 // ── Health check ──────────────────────────────────────────────────────────────

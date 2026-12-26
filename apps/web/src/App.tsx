@@ -25,6 +25,7 @@ import RetailMatrix from './pages/RetailMatrix';
 import OrderingGap from './pages/OrderingGap';
 import SizeGapCover from './pages/SizeGapCover';
 import IdentifyItem from './pages/IdentifyItem';
+import Trends from './pages/Trends';
 import StoreRoom from './pages/StoreRoom';
 import StoreRoomDetail from './pages/StoreRoomDetail';
 
@@ -67,6 +68,7 @@ export default function App() {
                   <Route path="ordering-gap" element={<OrderingGap />} />
                   <Route path="size-gap" element={<SizeGapCover />} />
                   <Route path="identify" element={<IdentifyItem />} />
+                  <Route path="trends" element={<Trends />} />
                   <Route path="billing" element={<ManualBilling />} />
                   <Route path="storeroom" element={<StoreRoom />} />
                   <Route path="storeroom/:id" element={<StoreRoomDetail />} />
