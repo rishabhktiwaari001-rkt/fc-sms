@@ -114,6 +114,11 @@ router.post('/:id/scan', async (req: AuthRequest, res) => {
   try {
     const { code } = req.body; // barcode, productId, or fcId
     if (!code) return res.status(400).json({ success: false, error: 'code required' });
+    // Optional bulk quantity: scan one box/bundle and count many pieces at once (e.g. 200 gift wrap sheets)
+    const qty = req.body.qty === undefined ? 1 : Number(req.body.qty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 5000) {
+      return res.status(400).json({ success: false, error: 'Quantity must be a whole number from 1 to 5000' });
+    }
 
     // Fetch ALL rows for this productId/barcode in the load.
     // Same product may appear in multiple rows (different box IDs, same qty each).
@@ -126,17 +131,55 @@ router.post('/:id/scan', async (req: AuthRequest, res) => {
       return res.status(404).json({ success: false, error: `Product "${code}" not found in this load` });
     }
 
-    // Priority: pick the first row that still has unfilled capacity (scannedQty < quantity).
-    // If all rows are already at/above their quantity, fall back to the first row (overflow).
+    // Fill rows that still have room first; anything left over goes on the first row as excess.
     const rows: any[] = found.rows;
-    const target = rows.find(r => (r.scannedQty ?? 0) < r.quantity) ?? rows[0];
+    const add = new Map<string, number>();
+    let left = qty;
+    for (const r of rows) {
+      if (left <= 0) break;
+      const room = Math.max(0, r.quantity - (r.scannedQty ?? 0));
+      const take = Math.min(room, left);
+      if (take > 0) { add.set(r.id, take); left -= take; }
+    }
+    if (left > 0) add.set(rows[0].id, (add.get(rows[0].id) ?? 0) + left);
 
-    const newQty = (target.scannedQty ?? 0) + 1;
-    await query(
-      `UPDATE "LoadProduct" SET scannedQty=?, scannedBy=?, scannedAt=datetime('now') WHERE id=?`,
-      [newQty, req.user!.name, target.id]
+    for (const r of rows) {
+      const n = add.get(r.id);
+      if (!n) continue;
+      await query(
+        `UPDATE "LoadProduct" SET scannedQty=?, scannedBy=?, scannedAt=datetime('now') WHERE id=?`,
+        [(r.scannedQty ?? 0) + n, req.user!.name, r.id]
+      );
+    }
+    const touched = rows.find(r => add.has(r.id))!;
+    const updated = await query(`SELECT * FROM "LoadProduct" WHERE id=?`, [touched.id]);
+    const tot = await query(
+      `SELECT COALESCE(SUM(scannedQty),0) AS scanned, COALESCE(SUM(quantity),0) AS ordered FROM "LoadProduct" WHERE loadId=? AND (productId=? OR barcode=?)`,
+      [req.params.id, code, code]
     );
-    const updated = await query(`SELECT * FROM "LoadProduct" WHERE id=?`, [target.id]);
+    return res.json({ success: true, data: updated.rows[0], added: qty, totalScanned: tot.rows[0].scanned, totalOrdered: tot.rows[0].ordered });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: String(err) });
+  }
+});
+
+// PATCH /api/loads/:id/products/:rowId — set the exact scanned count for one row (type it in, or "mark all")
+router.patch('/:id/products/:rowId', async (req: AuthRequest, res) => {
+  try {
+    const n = Number(req.body.scannedQty);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) {
+      return res.status(400).json({ success: false, error: 'Scanned count must be a whole number, 0 or more' });
+    }
+    const own = await query(`SELECT id FROM "Load" WHERE id=? AND storeId=?`, [req.params.id, req.storeId!]);
+    if (!own.rows.length) return res.status(404).json({ success: false, error: 'Load not found' });
+    const row = await query(`SELECT id FROM "LoadProduct" WHERE id=? AND loadId=?`, [req.params.rowId, req.params.id]);
+    if (!row.rows.length) return res.status(404).json({ success: false, error: 'Row not found' });
+    if (n === 0) {
+      await query(`UPDATE "LoadProduct" SET scannedQty=0, scannedBy=NULL, scannedAt=NULL WHERE id=?`, [req.params.rowId]);
+    } else {
+      await query(`UPDATE "LoadProduct" SET scannedQty=?, scannedBy=?, scannedAt=datetime('now') WHERE id=?`, [n, req.user!.name, req.params.rowId]);
+    }
+    const updated = await query(`SELECT * FROM "LoadProduct" WHERE id=?`, [req.params.rowId]);
     return res.json({ success: true, data: updated.rows[0] });
   } catch (err) {
     return res.status(500).json({ success: false, error: String(err) });

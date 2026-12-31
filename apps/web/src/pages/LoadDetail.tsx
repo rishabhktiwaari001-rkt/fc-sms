@@ -36,11 +36,51 @@ interface LoadDetail {
   products: Product[];
 }
 
+/** Scanned count for one row: tap to type the exact number, or "All" to match the order qty. */
+function ScanCell({ p, loadId, onSaved }: { p: Product; loadId: string; onSaved: () => void }) {
+  const sq = p.scannedQty ?? 0;
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(String(sq));
+  const [busy, setBusy] = useState(false);
+  const save = async (n: number) => {
+    if (!Number.isInteger(n) || n < 0) { alert('Enter a whole number, 0 or more'); return; }
+    setBusy(true);
+    try { await api.patch(`/loads/${loadId}/products/${p.id}`, { scannedQty: n }); setEditing(false); onSaved(); }
+    catch (err: any) { alert(err?.response?.data?.error ?? 'Could not save'); }
+    setBusy(false);
+  };
+  const color = sq === 0 ? 'var(--text2)' : sq >= p.quantity ? 'var(--green)' : 'var(--amber)';
+  if (editing) {
+    return (
+      <div style={{ display: 'flex', gap: 4, justifyContent: 'center', alignItems: 'center' }}>
+        <input className="inp" type="number" min={0} autoFocus value={val} disabled={busy}
+          style={{ width: 76, padding: '4px 6px', textAlign: 'center' }}
+          onChange={e => setVal(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') save(Number(val)); if (e.key === 'Escape') setEditing(false); }} />
+        <button className="btn btn-brand btn-sm" disabled={busy} onClick={() => save(Number(val))}>Save</button>
+        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setEditing(false)}>✕</button>
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', gap: 6, justifyContent: 'center', alignItems: 'center' }}>
+      <button title="Tap to type the exact scanned count" onClick={() => { setVal(String(sq)); setEditing(true); }}
+        style={{ background: 'none', border: '1px dashed var(--border)', borderRadius: 6, padding: '2px 10px', fontWeight: 700, fontSize: 14, color, cursor: 'pointer', minWidth: 44 }}>
+        {sq}
+      </button>
+      {sq < p.quantity && p.quantity > 1 && (
+        <button className="btn btn-ghost btn-sm" disabled={busy} title={`Mark all ${p.quantity} as scanned`} onClick={() => save(p.quantity)}>✓ All</button>
+      )}
+    </div>
+  );
+}
+
 export default function LoadDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data: load, loading, error, refetch } = useFetch<LoadDetail>(`/loads/${id}`);
   const [scanInput, setScanInput] = useState('');
+  const [scanQty, setScanQty] = useState('1');
   const [scanMsg, setScanMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [scanning, setScanning] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -48,13 +88,18 @@ export default function LoadDetail() {
   async function handleScan(code: string) {
     const trimmed = code.trim();
     if (!trimmed) return;
+    const qty = Number(scanQty);
+    if (!Number.isInteger(qty) || qty < 1 || qty > 5000) { setScanMsg({ text: '✗ Quantity must be a whole number from 1 to 5000', ok: false }); return; }
     setScanning(true);
     setScanMsg(null);
     try {
-      const res = await api.post(`/loads/${id}/scan`, { code: trimmed });
+      const res = await api.post(`/loads/${id}/scan`, { code: trimmed, qty });
       const p: Product = res.data.data;
-      const status = p.scannedQty > p.quantity ? 'EXCESS' : p.scannedQty === p.quantity ? 'OK' : 'scanning…';
-      setScanMsg({ text: `✓ ${p.productName} — Scanned ${p.scannedQty}/${p.quantity} ${status !== 'scanning…' ? `[${status}]` : ''}`, ok: true });
+      // a product can sit on several rows (different boxes): the server sends the total for the product
+      const scannedNow: number = res.data.totalScanned, ordered: number = res.data.totalOrdered;
+      const status = scannedNow > ordered ? 'EXCESS' : scannedNow >= ordered ? 'OK' : '';
+      setScanMsg({ text: `✓ ${p.productName}${qty > 1 ? ` — added ${qty}` : ''} — Scanned ${scannedNow}/${ordered} ${status ? `[${status}]` : ''}`, ok: true });
+      setScanQty('1');
       refetch();
     } catch (err: any) {
       const msg = err?.response?.data?.error ?? 'Scan failed';
@@ -149,6 +194,14 @@ export default function LoadDetail() {
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div style={{ fontSize: 20 }}>📷</div>
+          <label style={{ display: 'flex', flexDirection: 'column', fontSize: 10, color: 'var(--text2)', gap: 2 }} title="How many pieces this scan counts. Use it for bundles, e.g. 200 gift wrap sheets">
+            Qty
+            <input className="inp" type="number" min={1} max={5000} value={scanQty} disabled={scanning}
+              style={{ width: 84, padding: '6px 8px', textAlign: 'center', fontWeight: 700 }}
+              onFocus={e => e.target.select()}
+              onChange={e => setScanQty(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') inputRef.current?.focus(); }} />
+          </label>
           <input
             ref={inputRef}
             className="inp"
@@ -241,9 +294,7 @@ export default function LoadDetail() {
                     <td className="mono" style={{ fontSize: 11, color: 'var(--text2)' }}>{p.boxId ?? '—'}</td>
                     <td style={{ textAlign: 'center', fontWeight: 600 }}>{p.quantity}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <span style={{ fontWeight: 700, color: sq === 0 ? 'var(--text2)' : sq >= p.quantity ? 'var(--green)' : 'var(--amber)' }}>
-                        {sq}
-                      </span>
+                      <ScanCell p={p} loadId={load.id} onSaved={refetch} />
                     </td>
                     <td>
                       <div style={{ fontWeight: 600, fontSize: 13 }}>₹{Number(p.mrp).toLocaleString('en-IN')}</div>
