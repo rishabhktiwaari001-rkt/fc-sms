@@ -387,6 +387,25 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS CashbookEntry_storeId_date ON "CashbookEntry"(storeId, date);
   `);
 
+  // Migrate: CashbookEntry controls — handover count, manual-bill split, adjustments, close-day status
+  for (const col of [
+    `openingSystem REAL NOT NULL DEFAULT 0`,
+    `openingCount REAL`,
+    `handoverReason TEXT`,
+    `mbCash REAL NOT NULL DEFAULT 0`,
+    `mbUpi REAL NOT NULL DEFAULT 0`,
+    `mbCard REAL NOT NULL DEFAULT 0`,
+    `posBillRef TEXT`,
+    `refundsCash REAL NOT NULL DEFAULT 0`,
+    `adjustAmount REAL NOT NULL DEFAULT 0`,
+    `adjustNote TEXT`,
+    `adjustApprovedBy TEXT`,
+    `settlementId TEXT`,
+    `status TEXT NOT NULL DEFAULT 'closed'`,
+  ]) {
+    try { db.exec(`ALTER TABLE "CashbookEntry" ADD COLUMN ${col}`); } catch {}
+  }
+
   // Migrate: RetailKV — persistent key-value store for retail matrix targets
   db.exec(`
     CREATE TABLE IF NOT EXISTS "RetailKV" (
